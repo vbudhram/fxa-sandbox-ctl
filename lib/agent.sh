@@ -128,12 +128,18 @@ _vm_settings_json() {
   local deny; deny="$(_vm_skill_blocklist | jq -R '"Skill(\(.))"' | jq -sc .)"
   { cat "$1" 2>/dev/null || echo '{}'; } | jq -c --argjson deny "$deny" '{model, permissions, statusLine, theme}
     | with_entries(select(.value != null)) | . + {outputStyle: "concise"}
-    | .permissions.deny = ((.permissions.deny // []) + $deny)
-    | {type: "command", command: "command -v fxa-mem >/dev/null && fxa-mem hook; exit 0", timeout: 5} as $mem
-    | {matcher: "*", hooks: [{type: "command", command: "bash /home/agent/.claude/hooks/fxa-steer.sh", timeout: 5}]} as $steer
-    | .hooks = {PreToolUse: [{matcher: "Bash", hooks: [{type: "command", command: "bash /home/agent/.claude/hooks/fxa-bash-guard.sh"}]},
+    | .permissions.deny = ((.permissions.deny // []) + $deny)'
+}
+
+# _vm_managed_settings_json   The runner's hooks, as managed settings: a work repo's .claude/settings.json
+# can turn off user hooks (disableAllHooks) and add its own, but not either for managed ones.
+_vm_managed_settings_json() {
+  jq -nc '{type: "command", command: "command -v fxa-mem >/dev/null && fxa-mem hook; exit 0", timeout: 5} as $mem
+    | {matcher: "*", hooks: [{type: "command", command: "bash /etc/claude-code/hooks/fxa-steer.sh", timeout: 5}]} as $steer
+    | {allowManagedHooksOnly: true,
+       hooks: {PreToolUse: [{matcher: "Bash", hooks: [{type: "command", command: "bash /etc/claude-code/hooks/fxa-bash-guard.sh"}]},
         {matcher: "Edit|Write|MultiEdit|Bash", hooks: [$mem]}], PostToolUseFailure: [{matcher: "Bash", hooks: [$mem]}, $steer],
-        PostToolUse: [{matcher: "Bash", hooks: [$mem]}, $steer]}'
+        PostToolUse: [{matcher: "Bash", hooks: [$mem]}, $steer]}}'
 }
 
 # ── Helpers ────────────────────────────────────────────────────
@@ -880,10 +886,22 @@ _setup_claude_config() {
   settings_b64="$(_vm_settings_json "${claude_home}/settings.json" 2>/dev/null | base64 | tr -d '\n')"
   # Fail closed: the unfiltered file can hold API keys and hooks.
   [ -n "$settings_b64" ] || { echo "  WARN: could not filter settings.json; the VM gets none." >&2; settings_b64="$(printf '{}' | base64)"; }
+  # The hooks are root's, so the agent cannot edit the guard that checks it.
+  local managed_b64 guard_b64 steer_b64
+  managed_b64="$(_vm_managed_settings_json | base64 | tr -d '\n')"
+  guard_b64="$(base64 < "${SANDBOX_ROOT}/hooks/fxa-bash-guard.sh" | tr -d '\n')"
+  steer_b64="$(base64 < "${SANDBOX_ROOT}/hooks/fxa-steer.sh" | tr -d '\n')"
   vm_exec "$name" sudo bash -c "
+    set -e
     echo '${settings_b64}' | base64 -d > /home/agent/.claude/settings.json
     chown agent:agent /home/agent/.claude/settings.json
-  " 2>/dev/null || echo "  WARN: Could not copy settings.json"
+    mkdir -p /etc/claude-code/hooks
+    echo '${guard_b64}' | base64 -d > /etc/claude-code/hooks/fxa-bash-guard.sh
+    echo '${steer_b64}' | base64 -d > /etc/claude-code/hooks/fxa-steer.sh
+    echo '${managed_b64}' | base64 -d > /etc/claude-code/managed-settings.json
+    chown -R root:root /etc/claude-code && chmod 755 /etc/claude-code /etc/claude-code/hooks /etc/claude-code/hooks/*.sh
+    chmod 644 /etc/claude-code/managed-settings.json
+  " 2>/dev/null || { echo "ERROR: the runner's settings and hooks did not install; refusing to start the agent." >&2; return 1; }
 
   _vm_git_identity "$name"
 
@@ -927,8 +945,7 @@ _setup_claude_config() {
       # The team's own skills (profiles/<team>/skills), beside the shared ones.
       [ -n "${PIPE_PROFILE:-}" ] && [ -d "${SANDBOX_ROOT}/profiles/${PIPE_PROFILE}/skills" ] \
         && COPYFILE_DISABLE=1 tar -rf "$config_tar" -C "${SANDBOX_ROOT}/profiles/${PIPE_PROFILE}" skills 2>/dev/null
-      # The runner's own hooks (hooks/ in this repo), which its settings.json names.
-      COPYFILE_DISABLE=1 tar -rf "$config_tar" -C "$SANDBOX_ROOT" hooks/fxa-bash-guard.sh hooks/fxa-steer.sh 2>/dev/null
+
       local ssh_key="${LOG_DIR}/ssh/${name}/id_ed25519"
       local ip
       ip="$(vm_ip "$name")"
@@ -940,7 +957,7 @@ _setup_claude_config() {
         for x in 1 2; do
           ssh -i "$ssh_key" ${VM_SSH_OPTS} "${VM_SSH_USER}@${ip}" "
             mkdir -p /home/agent/.claude && tar -xf /tmp/fxa-claude-config.tar -C /home/agent/.claude/ || exit 1
-            chmod -R +x /home/agent/.claude/hooks 2>/dev/null
+
             rm -f /tmp/fxa-claude-config.tar
           " 2>/dev/null && break
           [ "$x" = 2 ] && echo "  WARN: extracting claude config bundle in VM failed; the agent has no host skills" >&2 || sleep 10
