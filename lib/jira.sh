@@ -613,6 +613,11 @@ jira_comment() {
   acli jira workitem comment create --key "$key" --body "$adf" >/dev/null
 }
 
+# jira_has_label <KEY> <label>   Succeeds when the ticket has the label, read from the field: JQL lags a label write.
+jira_has_label() {
+  _jira_rest GET "/rest/api/3/issue/${1}?fields=labels" | jq -e --arg l "$2" '.fields.labels | index($l)' >/dev/null 2>&1
+}
+
 # jira_admin_ids   The Jira account IDs of the loaded team's admins (its record's admins and admin people), one a line,
 #   each found by email with exactly one match. Fails when the team has no record, or when a lookup fails, so a Jira
 #   error never reads as "not an admin".

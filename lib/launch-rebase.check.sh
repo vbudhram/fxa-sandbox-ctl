@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Offline check of `launch --rebase`: a rebase round has its own cap of 5, is not in the 24 h
+# Offline check of `launch`: a launch needs the inflight label; a rebase round has its own cap of 5, is not in the 24 h
 # budget, and a refused launch writes no ledger line.
 #   bash lib/launch-rebase.check.sh
 set -u
@@ -13,6 +13,7 @@ PIPE_STATE_DIR="$tmp"; PIPE_MAX_LAUNCHES_PER_DAY=2; PIPE_MIN_FREE_GB=1; _SESSION
 # The launch itself, stubbed: nohup is a function here, so nothing starts.
 nohup() { :; }; pipeline_require() { :; }; _launch_slot_for() { echo "$2"; }; pipeline_free_gb() { echo 99; }
 pipeline_holding_new() { return 1; }; pipeline_launch_log() { echo "$tmp/$1.launch.log"; }
+pipeline_label_for() { echo "ai-fixme-$1"; }; jira_has_label() { [ "$1" != FXA-9 ]; }
 worktree_repo_root() { return 1; }; worktree_key_for() { :; }; telemetry_record() { :; }; pipeline_skip_clear() { :; }
 lines() { wc -l < "$tmp/launches.log" | tr -d ' '; }
 now="$(date +%s)"; printf '%s FXA-1 s1\n%s FXA-2 s2\n' "$now" "$now" > "$tmp/launches.log"
@@ -31,4 +32,8 @@ check "blocked operator refuses a rebase before the ledger" "rc=1|3|1" "$(tail -
 printf '1\tattempts\tred\n' > "$tmp/FXA-6.blocked-why"
 cmd_launch FXA-6 s3 --rebase >/dev/null 2>&1
 check "blocked attempts may rebase" "4" "$(lines)"
+out="$(cmd_launch FXA-9 s3 2>&1; echo "rc=$?")"
+check "a ticket that is not inflight refuses before the ledger, and says to label it" "rc=1|4|1" "$(tail -1 <<< "$out")|$(lines)|$(grep -c 'label FXA-9 inflight' <<< "$out")"
+cmd_launch FXA-9 s3 --rebase >/dev/null 2>&1
+check "a rebase round needs no inflight label" "5" "$(lines)"
 [ "$fail" = 0 ] && echo "all checks pass"; exit "$fail"

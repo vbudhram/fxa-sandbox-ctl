@@ -2245,6 +2245,12 @@ cmd_launch() {
     return 1
   fi
   slot="$(_launch_slot_for "$key" "$slot")" || return 1
+  # The precheck reap stops the VM of a ticket that is not inflight. A rebase round's marker owns its VM instead.
+  if [ -z "$rebase" ] && ! jira_has_label "$key" "$(pipeline_label_for inflight)"; then
+    echo "ERROR: refusing to launch ${key}: it is not labelled $(pipeline_label_for inflight), so the next precheck would stop its VM." >&2
+    echo "       Run: fxa-sandbox-ctl label ${key} inflight, then launch again." >&2
+    return 1
+  fi
   # The grounding pass forgets to ask for storybook screenshots. Warn, do not
   # refuse: the pass may have judged the change non-visual.
   if [ -n "$ctx" ] && ! grep -q 'fxa-storybook-capture' "$ctx"; then
