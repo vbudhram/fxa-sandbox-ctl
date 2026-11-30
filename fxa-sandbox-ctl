@@ -159,6 +159,7 @@ PIPELINE COMMANDS:
   ticket <ISSUE-KEY>           Ticket text INCLUDING comments
   jira-card <ISSUE-KEY>        Summary, status and assignee as JSON for a Slack card; null for a hidden ticket
   jira-get </rest/...>         A read-only Jira REST GET with the pipeline login, as JSON
+  ci-ok <ISSUE-KEY>            yes when a team admin asked on the ticket for a CI config change (the launch ships it), else no
   env                          The team's loaded PIPE_* settings (backend, workspace, stack dir, repos), with no login
   jira-write transition <KEY> <id> | label <KEY> add|remove <label>   One Jira write with the pipeline login
   sentry-card <ID|SHORT-ID>    A Sentry issue as JSON for a Slack card (no user data); null when unreadable
@@ -3654,6 +3655,7 @@ main() {
     jira-state) pipeline_require; cmd_jira_state "$@" ;;
     jira-card)  jira_card "$@" ;;
     jira-get)   jira_get "$@" ;;
+    ci-ok)      pipeline_require && { jira_admin_asked "${1:-}" && echo yes || echo no; } ;;
     env)        pipeline_require && pipeline_env ;;
     jira-write) jira_write "$@" ;;
     sentry-card) sentry_card "$@" ;;
