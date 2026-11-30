@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Offline check of POST /api/teams/<team>/pipeline/<KEY>/{rounds,stop}: signed team admins only, JSON only,
+# Offline check of POST /api/teams/<team>/pipeline/<KEY>/{rounds,launch,stop}: signed team admins only, JSON only,
 # the key from the path only, the FxA team's pipeline name, a ctl refusal (exit 2) as 409, a detached stop, and a feed refresh.
 #   bash lib/pipeline-write.check.sh
 set -u
@@ -47,6 +47,13 @@ check("another team runs on its own pipeline and claims its own feed", (["--pipe
 Proc.returncode, Proc.stdout, Proc.stderr = 2, "", "ERROR: FXA-1 is not blocked at its review round cap"
 st, b = post(P)
 check("a ctl refusal (exit 2) is a 409 with its reason", (409, "ERROR: FXA-1 is not blocked at its review round cap"), (st, b.get("error")))
+
+Proc.returncode, Proc.stdout, Proc.stderr = 0, "FXA-2 launched on fxa-auto-3", ""
+st, b = post("/api/teams/fxa/pipeline/FXA-2/launch")
+check("launch: an admin runs launch-now on the team's pipeline, as the admin", (200, ["--pipeline", "fxa-ai-fixme", "launch-now", "FXA-2"], "admin@example.com"),
+      (st, calls[-1][0], calls[-1][1]["FXA_TEAM_ACTOR"]))
+n = len(calls)
+check("launch: a signed user who is not an admin of the team: 403, nothing run", (403, n), (post("/api/teams/fxa/pipeline/FXA-2/launch", user="other@example.com")[0], len(calls)))
 
 # Stop: detached, a pid file per key, 409 while that pid lives, and the feed refresh after the stop ends.
 server.STATE_ROOT = sys.argv[2]

@@ -40,7 +40,8 @@ or two defensible answers: skip.
 human-owned decision still stops it.
 
 **CI and yarn config need a human.** A ticket whose change needs `.github/`, `.circleci/` or
-yarn/npm config edits is *Blocked*: only a human launch with `FXA_ALLOW_TOOLING_EDITS=1` ships it.
+yarn/npm config edits is *Blocked*: a team admin launches it with **Launch the agent** on its Pipeline row,
+which allows those edits.
 One exception: when the change needs only `.circleci/` or `.github/workflows/` and `$CTL ci-ok KEY`
 prints `yes`, a team admin asked for it on the ticket. The ticket is launchable, and the launch ships it.
 `package.json` scripts, hooks, lint-staged, `_scripts/` and Docker files are launchable.

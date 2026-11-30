@@ -382,6 +382,9 @@ that works. It shows no dollar amounts to people; cost is the operator's view.
   team admin's Jira comment, made after the ticket was queued, that asks for a CI config change allows
   `.circleci/` and `.github/workflows/` for that run. A Slack session ships no CI config yet: a role or an
   earlier turn is not consent. Other `.github/` files (CODEOWNERS), yarn and npm config stay refused.
+  A second exception: a team admin who clicks **Launch the agent** on a skipped or blocked Pipeline row
+  launches that run with every tooling edit allowed, CI, yarn and npm config too. The click is the consent,
+  and a 🤖 Jira comment names the admin.
 - Hard isolation between teams on the manager in this version. Each team's pass running with only its
   own credentials waits until a team with its own secrets turns on a queue.
 

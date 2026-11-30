@@ -174,12 +174,33 @@ describe('Belts', () => {
     post.mockRestore();
   });
 
+  it('a team admin launches a blocked ticket with two clicks, and a refusal shows its reason', async () => {
+    const fx = rel(fixture, Date.now() / 1000);
+    fx['/api/team-admin'].admin = true;
+    load(fx, '#pipeline/belts/FXA-1');
+    const post = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('{"ok":true,"out":"FXA-1 launched on fxa-auto-3"}', { status: 200 }));
+    render(<Belts />);
+    fireEvent.click(screen.getByRole('button', { name: 'Launch the agent' }));
+    expect(post).not.toHaveBeenCalled();
+    expect(screen.getByRole('status').textContent).toBe('Launch FXA-1? Click again to launch it. CI, yarn and npm config changes may ship in this run.');
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Click again to launch' })); });
+    expect(post.mock.calls[0]![0]).toBe('/api/teams/fxa/pipeline/FXA-1/launch');
+    expect((post.mock.calls[0]![1] as RequestInit).method).toBe('POST');
+    expect(screen.getByRole('status').textContent).toBe('Launched FXA-1. Its row moves to Working now in a minute.');
+    post.mockResolvedValue(new Response('{"error":"ERROR: no free slot for FXA-1; try again when a run ends"}', { status: 409 }));
+    fireEvent.click(screen.getByRole('button', { name: 'Launch the agent' }));
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Click again to launch' })); });
+    expect(screen.getByRole('status').textContent).toBe('no free slot for FXA-1; try again when a run ends');
+    post.mockRestore();
+  });
+
   it('a person who is not a team admin sees no Give one more round or Stop the agent button', () => {
     const fx = rel(fixture, Date.now() / 1000);
     fx['/api/snapshot'].snapshot.blocked[0].blocked_reason.kind = 'rounds';
     load(fx, '#pipeline/belts/FXA-1');
     render(<Belts />);
     expect(screen.queryByRole('button', { name: 'Give one more round' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Launch the agent' })).toBeNull();
     load(undefined, '#pipeline/belts/FXA-20');
     cleanup(); render(<Belts />);
     expect(screen.queryByRole('button', { name: 'Stop the agent' })).toBeNull();

@@ -251,8 +251,18 @@ function BeltDetails({ r, jh, ph }: { r: J; jh: string; ph: string }) {
   const give = i.column === 'blocked' && i.kind === 'rounds' && rtAdmin(s, team);
   // Every Working now row, not only a live agent: a run that still boots or stalled is the one to stop.
   const stop = r.group === 'working' && rtAdmin(s, team);
+  // A skipped or blocked ticket; a review row (belt) has an open PR that its rounds own.
+  const launch = i.column === 'blocked' && !i.belt && rtAdmin(s, team);
   const [busy, setBusy] = useState(false), [said, setSaid] = useState<[string, boolean] | null>(null);
   const [arm, setArm] = useState(false), [stopping, setStopping] = useState(false);
+  const [larm, setLarm] = useState(false), [launching, setLaunching] = useState(false);
+  const go = async () => {
+    if (!larm) { setLarm(true); setSaid([`Launch ${t.key}? Click again to launch it. CI, yarn and npm config changes may ship in this run.`, true]); return; }
+    setLarm(false); setLaunching(true);
+    const g = await postJson(`/api/teams/${encodeURIComponent(team)}/pipeline/${encodeURIComponent(t.key)}/launch`, {});
+    setLaunching(false);
+    setSaid('data' in g ? [`Launched ${t.key}. Its row moves to Working now in a minute.`, true] : [g.error.replace(/^ERROR: /, ''), false]);
+  };
   const halt = async () => {
     if (!arm) { setArm(true); setSaid([`Stop ${t.key}? Click again to stop it. The ticket is then labelled blocked.`, true]); return; }
     setArm(false); setStopping(true);
@@ -303,13 +313,14 @@ function BeltDetails({ r, jh, ph }: { r: J; jh: string; ph: string }) {
       <div className="acts">
         {main}
         {stop && <button type="button" className="give" data-focus="d-stop" disabled={stopping} aria-busy={stopping} onClick={() => void halt()}>{stopping ? 'Stopping…' : arm ? 'Click again to stop' : 'Stop the agent'}</button>}
+        {launch && <button type="button" className="give" data-focus="d-launch" disabled={launching} aria-busy={launching} onClick={() => void go()}>{launching ? 'Launching…' : larm ? 'Click again to launch' : 'Launch the agent'}</button>}
         {give && <button type="button" className="give" data-focus="d-rounds" disabled={busy} aria-busy={busy} onClick={() => void more()}>{busy ? 'Giving a round…' : 'Give one more round'}</button>}
         {jh && <a data-focus="d-jira" href={jh} target="_blank" rel="noopener">Jira ↗</a>}
         {ph && <a data-focus="d-pr" href={ph} target="_blank" rel="noopener">PR ↗</a>}
         {ph && <a data-focus="d-checks" href={`${ph}/checks`} target="_blank" rel="noopener">Checks ↗</a>}
         {sess && <a data-focus="sess" href={sess}>Session</a>}
       </div>
-      {(give || stop) && <p role="status" className={cx('rsaid', said && !said[1] && 'bad')}>{said?.[0]}</p>}
+      {(give || stop || launch) && <p role="status" className={cx('rsaid', said && !said[1] && 'bad')}>{said?.[0]}</p>}
     </div>
   );
 }

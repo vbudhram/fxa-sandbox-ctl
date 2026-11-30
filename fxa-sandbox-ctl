@@ -159,6 +159,7 @@ PIPELINE COMMANDS:
   ticket <ISSUE-KEY>           Ticket text INCLUDING comments
   jira-card <ISSUE-KEY>        Summary, status and assignee as JSON for a Slack card; null for a hidden ticket
   jira-get </rest/...>         A read-only Jira REST GET with the pipeline login, as JSON
+  launch-now <ISSUE-KEY>       WRITE: a team admin launches a skipped or blocked ticket on a free slot, every tooling edit allowed
   ci-ok <ISSUE-KEY>            yes when a team admin asked on the ticket for a CI config change (the launch ships it), else no
   env                          The team's loaded PIPE_* settings (backend, workspace, stack dir, repos), with no login
   jira-write transition <KEY> <id> | label <KEY> add|remove <label>   One Jira write with the pipeline login
@@ -1789,6 +1790,32 @@ cmd_stop_run() {
   jira_inflight_keys 2>/dev/null | tr '[:lower:]' '[:upper:]' | grep -qxF "$key" \
     || { echo "ERROR: ${key} is not inflight, so no run of it is left to stop" >&2; return 2; }
   cmd_label "$key" blocked operator 'stopped from the dashboard by a team admin'
+}
+# launch-now KEY   WRITE: a team admin launches a skipped or blocked ticket from the dashboard, with every tooling
+#   edit allowed. It holds the pass lock, so a pass cannot take the same slot. A refusal exits 2 (a 409).
+cmd_launch_now() {
+  local key slot out rc=0; key="$(_key "$1")"
+  if jira_has_label "$key" "$(pipeline_label_for inflight)"; then
+    echo "ERROR: ${key} is already inflight" >&2; return 2
+  fi
+  out="$(pipeline_lock)" || { echo "ERROR: cannot launch ${key} now: ${out}" >&2; return 2; }
+  slot="$(cmd_freeslots 2>/dev/null | head -1)" || slot=""
+  if [ -z "$slot" ]; then
+    pipeline_unlock; echo "ERROR: no free slot for ${key}; try again when a run ends" >&2; return 2
+  fi
+  cmd_label "$key" inflight >/dev/null || { pipeline_unlock; echo "ERROR: could not label ${key} inflight" >&2; return 1; }
+  out="$(export FXA_ALLOW_TOOLING_EDITS=1; cmd_launch "$key" "$slot" 2>&1)" || rc=$?
+  pipeline_unlock
+  if [ "$rc" != 0 ]; then
+    # No run started: give the ticket back to a person with the launcher's reason.
+    cmd_label "$key" blocked launch_error "$(printf '%s' "$out" | grep -m1 '^ERROR' || echo 'the launch failed')" >/dev/null 2>&1 || true
+    printf '%s\n' "$out" >&2; return 1
+  fi
+  jira_comment "$key" "**Launched by a team admin**
+
+* ${FXA_TEAM_ACTOR:-A team admin} launched it from the dashboard on ${slot}.
+* CI, yarn and npm config edits may ship in this run." >/dev/null 2>&1 || true
+  echo "${key} launched on ${slot}"
 }
 # rounds-give KEY   WRITE: one more review round for a ticket blocked at its round cap. Label it done
 # first, so a failed relabel changes nothing; then forget the noted comments, or the precheck sees
@@ -3661,6 +3688,7 @@ main() {
     jira-state) pipeline_require; cmd_jira_state "$@" ;;
     jira-card)  jira_card "$@" ;;
     jira-get)   jira_get "$@" ;;
+    launch-now) pipeline_require && cmd_launch_now "$@" ;;
     ci-ok)      pipeline_require && { jira_admin_asked "${1:-}" && echo yes || echo no; } ;;
     env)        pipeline_require && pipeline_env ;;
     jira-write) jira_write "$@" ;;

@@ -1207,8 +1207,9 @@ class Handler(BaseHTTPRequestHandler):
 
     def _pipeline_write(self, path):
         """POST /api/teams/<name>/pipeline/<KEY>/rounds: a signed admin of the team gives a ticket blocked at its
-        review round cap one more round. JSON only (the content type is the cross-site guard); the body is unused."""
-        m = re.fullmatch(rf"/api/teams/({TEAM_NAME})/pipeline/([A-Z][A-Z0-9]*-[0-9]{{1,9}})/(rounds|stop)", path)
+        review round cap one more round; /launch launches a skipped or blocked ticket; /stop stops a run.
+        JSON only (the content type is the cross-site guard); the body is unused."""
+        m = re.fullmatch(rf"/api/teams/({TEAM_NAME})/pipeline/([A-Z][A-Z0-9]*-[0-9]{{1,9}})/(rounds|stop|launch)", path)
         user = self._admin("POST", path, team=m.group(1))
         if not user:
             return
@@ -1221,7 +1222,7 @@ class Handler(BaseHTTPRequestHandler):
         if act == "stop":
             self._pipeline_stop(user, pipe, key, feed)
             return
-        self._team_ctl(user, [pipe, "rounds-give", key], cmd="--pipeline")
+        self._team_ctl(user, [pipe, "launch-now" if act == "launch" else "rounds-give", key], cmd="--pipeline")
         if feed is not None and feed.claim():
             threading.Thread(target=feed.refresh, args=(True,), daemon=True).start()
 
@@ -1498,7 +1499,7 @@ class Handler(BaseHTTPRequestHandler):
         if re.fullmatch(rf"/api/teams/{TEAM_NAME}/memory(/mem-[0-9a-f]{{8}}(/delete)?)?", path):
             self._memory_write(path)
             return
-        if re.fullmatch(rf"/api/teams/{TEAM_NAME}/pipeline/[A-Z][A-Z0-9]*-[0-9]{{1,9}}/(rounds|stop)", path):
+        if re.fullmatch(rf"/api/teams/{TEAM_NAME}/pipeline/[A-Z][A-Z0-9]*-[0-9]{{1,9}}/(rounds|stop|launch)", path):
             self._pipeline_write(path)
             return
         m = re.fullmatch(rf"/api/teams/({TEAM_NAME})/people", path)

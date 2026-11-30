@@ -90,7 +90,7 @@ export const NEXT_STEP: Record<string, string> = {
   attempts: 'Fix the PR by hand, or remove ai-fixme-blocked to give the agent a new try.',
   rounds: 'The agent used its review rounds. Fix the PR by hand, or a team admin comments on the PR or gives it one more round here.',
   rebases: 'The PR conflicted with the base 5 times. Resolve the conflict by hand, or remove ai-fixme-blocked after main settles.',
-  refused_ship: 'The change edits CI or Yarn or npm config. A human relaunches with FXA_ALLOW_TOOLING_EDITS=1 if the ticket asks for it.',
+  refused_ship: 'The change edits CI or Yarn or npm config. A team admin launches it again with Launch the agent, which allows those changes.',
   frozen: 'The fix needs a frozen path. A human unfreezes it in _scripts/check-frozen.ts or fixes the ticket by hand.',
   launch_error: 'The launch failed with the error in the reason. Read fxa-sandbox-ctl progress KEY, fix the cause, then relaunch the ticket.',
   operator: 'Do what the reason says, then remove ai-fixme-blocked.',
