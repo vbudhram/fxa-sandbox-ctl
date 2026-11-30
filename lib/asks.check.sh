@@ -199,6 +199,8 @@ check "the inputs parse, and an override reason is not an input" "train=349|dry_
   "$(_ask_release_inputs 'release train=349 dry_run=false' | paste -sd'|' -)|$(_ask_one $k 1 Ana 'release train=349 override_ci_reason=flake' | grep -c 'override_ci_reason is not an input')"
 check "a short sha, an unknown input or a bad tag is refused" "1|1|1" \
   "$(_ask_one $k 1 Ana 'release sha=abc' | grep -c 'sha=abc is not a valid sha')|$(_ask_one $k 1 Ana 'release ref=evil' | grep -c 'ref is not an input')|$(_ask_one $k 1 Ana 'smoke tag=latest' | grep -c 'not a valid tag')"
+check "a smoke ask takes environment stage or production, and refuses any other value" "tag=v1.350.2|environment=production|1" \
+  "$(_ask_release_inputs 'smoke tag=v1.350.2 environment=production' | paste -sd'|' -)|$(_ask_one $k 1 Ana 'smoke tag=v1.350.2 environment=prod' | grep -c 'environment=prod is not a valid environment')"
 check "a release takes no tag or build_ref: the plan picks the tag, and main builds" "1|1" \
   "$(_ask_one $k 1 Ana 'release train=350 tag=v1.350.1' | grep -c 'tag is not an input')|$(_ask_one $k 1 Ana 'release build_ref=main' | grep -c 'build_ref is not an input')"
 check "a dry run passes the gate for a non-admin; a real run and smoke do not" "0|1|1" \

@@ -280,7 +280,8 @@ _ask_rerun() {
   echo "done: reran the failed jobs of ${n} CI run(s) on ${url}."
 }
 
-# A release ask: 'release train=<N> [sha=..] [dry_run=true|false]' (the plan picks the tag) or 'smoke tag=<tag>'.
+# A release ask: 'release train=<N> [sha=..] [dry_run=true|false]' (the plan picks the tag) or
+# 'smoke tag=<tag> [environment=stage|production]'.
 # It dispatches only the workflows the team record names, on the team's work repo; the workflow does every release
 # check itself.
 _ASK_RELEASE_KEYS='train sha dry_run'
@@ -297,6 +298,7 @@ _ask_release_inputs() {
     case "$action:$k" in
       release:train) [[ "$v" =~ ^[1-9][0-9]{0,4}$ ]] ;;
       smoke:tag) [[ "$v" =~ ^v[0-9]{1,4}\.[0-9]{1,5}\.[0-9]{1,5}(-rc[0-9]{1,3})?$ ]] ;;
+      smoke:environment) [[ "$v" =~ ^(stage|production)$ ]] ;;
       release:sha) [[ "$v" =~ ^[0-9a-f]{40}$ ]] ;;
 
       release:dry_run) [[ "$v" =~ ^(true|false)$ ]] ;;
