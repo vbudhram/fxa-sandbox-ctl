@@ -52,6 +52,18 @@ Proc.returncode, Proc.stdout, Proc.stderr = 0, "FXA-2 launched on fxa-auto-3", "
 st, b = post("/api/teams/fxa/pipeline/FXA-2/launch")
 check("launch: an admin runs launch-now on the team's pipeline, as the admin", (200, ["--pipeline", "fxa-ai-fixme", "launch-now", "FXA-2"], "admin@example.com"),
       (st, calls[-1][0], calls[-1][1]["FXA_TEAM_ACTOR"]))
+st, b = post("/api/teams/crew/pipeline/CR-7/relaunch")
+check("relaunch: an admin runs relaunch-now on the team's pipeline", (200, ["--pipeline", "crew", "relaunch-now", "CR-7"]), (st, calls[-1][0]))
+Proc.stdout = '{"key": "CR-7", "progress": "CR-7 stalled goal-rejected: x 9m"}'
+def get(path, user="admin@example.com"):
+    st, _, b = testkit.request(base + path, "GET", None, testkit.sig(user, "GET", path) if user else {})
+    return st, json.loads(b or b"null")
+st, b = get("/api/teams/crew/pipeline/CR-7/why")
+check("why: an admin reads the ctl's JSON for the key", (200, ["--pipeline", "crew", "why", "CR-7"], "CR-7"), (st, calls[-1][0], b.get("key")))
+n = len(calls)
+check("why: a signed user who is not an admin of the team: 403, why not run", (403, False),
+      (get("/api/teams/crew/pipeline/CR-7/why", user="other@example.com")[0], any("why" in a for a, _ in calls[n:])))
+check("why: the FxA team reads its own pipeline name", ["--pipeline", "fxa-ai-fixme", "why", "FXA-2"], (get("/api/teams/fxa/pipeline/FXA-2/why"), calls[-1][0])[1])
 n = len(calls)
 check("launch: a signed user who is not an admin of the team: 403, nothing run", (403, n), (post("/api/teams/fxa/pipeline/FXA-2/launch", user="other@example.com")[0], len(calls)))
 

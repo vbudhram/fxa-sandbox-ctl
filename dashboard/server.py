@@ -1207,9 +1207,10 @@ class Handler(BaseHTTPRequestHandler):
 
     def _pipeline_write(self, path):
         """POST /api/teams/<name>/pipeline/<KEY>/rounds: a signed admin of the team gives a ticket blocked at its
-        review round cap one more round; /launch launches a skipped or blocked ticket; /stop stops a run.
+        review round cap one more round; /launch launches a skipped or blocked ticket; /relaunch repeats a failed
+        run's last round; /stop stops a run.
         JSON only (the content type is the cross-site guard); the body is unused."""
-        m = re.fullmatch(rf"/api/teams/({TEAM_NAME})/pipeline/([A-Z][A-Z0-9]*-[0-9]{{1,9}})/(rounds|stop|launch)", path)
+        m = re.fullmatch(rf"/api/teams/({TEAM_NAME})/pipeline/([A-Z][A-Z0-9]*-[0-9]{{1,9}})/(rounds|stop|launch|relaunch)", path)
         user = self._admin("POST", path, team=m.group(1))
         if not user:
             return
@@ -1222,7 +1223,7 @@ class Handler(BaseHTTPRequestHandler):
         if act == "stop":
             self._pipeline_stop(user, pipe, key, feed)
             return
-        self._team_ctl(user, [pipe, "launch-now" if act == "launch" else "rounds-give", key], cmd="--pipeline")
+        self._team_ctl(user, [pipe, {"launch": "launch-now", "relaunch": "relaunch-now"}.get(act, "rounds-give"), key], cmd="--pipeline")
         if feed is not None and feed.claim():
             threading.Thread(target=feed.refresh, args=(True,), daemon=True).start()
 
@@ -1499,7 +1500,7 @@ class Handler(BaseHTTPRequestHandler):
         if re.fullmatch(rf"/api/teams/{TEAM_NAME}/memory(/mem-[0-9a-f]{{8}}(/delete)?)?", path):
             self._memory_write(path)
             return
-        if re.fullmatch(rf"/api/teams/{TEAM_NAME}/pipeline/[A-Z][A-Z0-9]*-[0-9]{{1,9}}/(rounds|stop|launch)", path):
+        if re.fullmatch(rf"/api/teams/{TEAM_NAME}/pipeline/[A-Z][A-Z0-9]*-[0-9]{{1,9}}/(rounds|stop|launch|relaunch)", path):
             self._pipeline_write(path)
             return
         m = re.fullmatch(rf"/api/teams/({TEAM_NAME})/people", path)
@@ -1681,6 +1682,13 @@ class Handler(BaseHTTPRequestHandler):
             if self._admin("GET", path):
                 t = team_test_tail(m.group(1), time.time())
                 self._json(200, t) if t else self._json(404, {"error": f"no team record {m.group(1)}"})
+            return
+        # What happened to a ticket's last run: its team's admins only, since the launch log names hosts and paths.
+        m = re.fullmatch(rf"/api/teams/({TEAM_NAME})/pipeline/([A-Z][A-Z0-9]*-[0-9]{{1,9}})/why", path)
+        if m:
+            user = self._admin("GET", path, team=m.group(1))
+            if user:
+                self._team_ctl(user, [PIPELINE if m.group(1) == "fxa" else m.group(1), "why", m.group(2)], read=True, cmd="--pipeline")
             return
         # One team's full record and its audit: admins only, since a record names Slack users.
         m = re.fullmatch(rf"/api/teams/({TEAM_NAME})(/audit|/secrets)?", path)

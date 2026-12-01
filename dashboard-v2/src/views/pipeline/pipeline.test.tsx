@@ -9,7 +9,7 @@ import { type Action, apply } from '../../live/reducers';
 import { beltGroups } from '../../model';
 import { store } from '../../store';
 import { Belts } from './belts';
-import { doneRows, flowGraph, median, mergesPerDay, ageWords, reviewHold } from './data';
+import { doneRows, flowGraph, median, mergesPerDay, ageWords, reviewHold, whyCause } from './data';
 import { Done } from './done';
 import { Queue } from './queue';
 
@@ -194,6 +194,28 @@ describe('Belts', () => {
     post.mockRestore();
   });
 
+  it('a team admin sees why a failed run failed, and relaunches the same round with two clicks', async () => {
+    const fx = rel(fixture, Date.now() / 1000);
+    fx['/api/team-admin'].admin = true;
+    fx['/api/snapshot'].snapshot.blocked[0].blocked_reason.kind = 'dead_vm';
+    load(fx, '#pipeline/belts/FXA-1');
+    const why = { key: 'FXA-1', progress: 'FXA-1 none', kind: 'fix', attempts: 1, blocked: { kind: 'dead_vm', reason: 'no ssh on fxa-auto-2 after 300s' },
+      last_launch: { slot: 'fxa-auto-2', ctx: '', ci: false, rebase: false, tooling: false, ci_edits: false },
+      times: ['  0m21s  VM ready'], errors: ['ERROR: no ssh on fxa-auto-2 after 300s'], tail: ['last line'], result: null };
+    const f = vi.spyOn(globalThis, 'fetch').mockImplementation(async (_u, init) =>
+      new Response(JSON.stringify((init as RequestInit | undefined)?.method === 'POST' ? { ok: true } : why), { status: 200 }));
+    await act(async () => { render(<Belts />); });
+    expect(f.mock.calls[0]![0]).toBe('/api/teams/fxa/pipeline/FXA-1/why');
+    expect(document.querySelector('[data-who]')!.textContent).toBe('Runner fault, not the ticket. The runner did not start or died: no ssh on fxa-auto-2 after 300s.');
+    expect(document.querySelector('[data-ev="errors"]')!.textContent).toBe('ERROR: no ssh on fxa-auto-2 after 300s');
+    fireEvent.click(screen.getByRole('button', { name: 'Relaunch the same round' }));
+    expect(f).toHaveBeenCalledTimes(1);
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Click again to relaunch' })); });
+    expect(f.mock.calls[1]![0]).toBe('/api/teams/fxa/pipeline/FXA-1/relaunch');
+    expect(screen.getAllByRole('status').map((x) => x.textContent)).toContain('Relaunched FXA-1. Its row shows the new run in a minute.');
+    f.mockRestore();
+  });
+
   it('a person who is not a team admin sees no Give one more round or Stop the agent button', () => {
     const fx = rel(fixture, Date.now() / 1000);
     fx['/api/snapshot'].snapshot.blocked[0].blocked_reason.kind = 'rounds';
@@ -317,5 +339,17 @@ describe('LaneTerm', () => {
     expect(document.querySelector('.termbar .sxm')!.textContent).toMatch(/ · \d+ min$/);
     expect(screen.getByRole('log', { name: /agent@sandbox: fxa-20 output/ })).toBeTruthy();
     expect(document.title).toBe('FXA-20 terminal');
+  });
+});
+
+describe('whyCause', () => {
+  it('says who is at fault and the next step for each failed run', () => {
+    expect(whyCause({ progress: 'FXA-1 stalled goal-rejected: /goal cant run while hooks are restricted 27m' }).who).toBe('runner');
+    expect(whyCause({ progress: 'FXA-1 stalled goal-rejected: the goal is over the 4000 char cap 3m' }).who).toBe('ticket');
+    expect(whyCause({ progress: 'FXA-1 stalled agent-blocked: spec still fails 30m' })).toMatchObject({ who: 'ticket', head: 'The agent says a step cannot pass: spec still fails.' });
+    expect(whyCause({ progress: 'FXA-1 stalled exited-without-handoff 10m', result: { turns: 0, text: 'refused' } })).toMatchObject({ who: 'runner', head: 'The agent took no turn: refused' });
+    expect(whyCause({ progress: 'FXA-1 stalled exited-without-handoff 10m' }).who).toBe('unknown');
+    expect(whyCause({ progress: 'FXA-1 error ERROR: gh pr create failed', errors: ['ERROR: gh pr create failed'] })).toMatchObject({ who: 'unknown', head: 'The launch failed: gh pr create failed.' });
+    expect(whyCause({ progress: 'FXA-1 none', blocked: { kind: 'launch_error', reason: 'ERROR: VM failed to boot' } }).who).toBe('runner');
   });
 });

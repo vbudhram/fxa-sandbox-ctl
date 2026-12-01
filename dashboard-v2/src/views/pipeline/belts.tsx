@@ -15,7 +15,8 @@ import type { State } from '../../live/reducers';
 import type { Store } from '../../store/types';
 import { Card, CheckBars, EmptyBox, Tag } from '../../ui';
 import { cx } from '../../ui/tone';
-import { BELT_HINT, BELT_SUBS, GROUP_NAME, GROUPS, ageSecs, ageWords, beltTone, doneRows, mergesPerDay, reviewHold } from './data';
+import { BELT_HINT, BELT_SUBS, GROUP_NAME, GROUPS, RELAUNCH_KINDS, ageSecs, ageWords, beltTone, doneRows, mergesPerDay, reviewHold } from './data';
+import { WhatHappened } from './why';
 import { Flow } from './flow';
 import { WaitStrip } from './queue';
 import { Ext, SrcBadge, Tile, useOpen } from './parts';
@@ -253,6 +254,8 @@ function BeltDetails({ r, jh, ph }: { r: J; jh: string; ph: string }) {
   const stop = r.group === 'working' && rtAdmin(s, team);
   // A skipped or blocked ticket; a review row (belt) has an open PR that its rounds own.
   const launch = i.column === 'blocked' && !i.belt && rtAdmin(s, team);
+  // A failed run: a fault in Working now, or a block a relaunch fixes. Its panel says why and relaunches it.
+  const failed = rtAdmin(s, team) && ((r.group === 'working' && i.kind === 'fault') || (i.column === 'blocked' && RELAUNCH_KINDS.has(i.kind)));
   const [busy, setBusy] = useState(false), [said, setSaid] = useState<[string, boolean] | null>(null);
   const [arm, setArm] = useState(false), [stopping, setStopping] = useState(false);
   const [larm, setLarm] = useState(false), [launching, setLaunching] = useState(false);
@@ -309,6 +312,7 @@ function BeltDetails({ r, jh, ph }: { r: J; jh: string; ph: string }) {
     : href ? <a className="main" data-focus="main" href={href} {...(href.startsWith('#') ? {} : { target: '_blank', rel: 'noopener' })}>{label}</a> : null;
   return (
     <div className="bdet" id={`bd-${t.key}`} role="region" aria-label={`Details of ${t.key}`}>
+      {failed && <WhatHappened team={team} k={t.key} />}
       <div className="blks">{ci}{agent}{review}{runs}</div>
       <div className="acts">
         {main}

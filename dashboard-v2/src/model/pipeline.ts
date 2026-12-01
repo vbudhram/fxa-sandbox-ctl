@@ -85,14 +85,14 @@ export const isWaitingOnHuman = (r: J): boolean => !!(r.pr && r.state === 'OPEN'
 
 // One fixed next step per kind: a step from free text could carry a ticket's own words.
 export const NEXT_STEP: Record<string, string> = {
-  stalled: 'The run stalled twice. Read fxa-sandbox-ctl tail KEY, then relaunch it or label it rejected.',
-  dead_vm: 'The sandbox died twice. Check the runner host, then relaunch the ticket.',
+  stalled: 'The run stalled twice. A team admin reads What happened on this row, then relaunches it or labels it rejected.',
+  dead_vm: 'The sandbox died twice. Check the runner host, then a team admin relaunches it from this row.',
   attempts: 'Fix the PR by hand, or remove ai-fixme-blocked to give the agent a new try.',
   rounds: 'The agent used its review rounds. Fix the PR by hand, or a team admin comments on the PR or gives it one more round here.',
   rebases: 'The PR conflicted with the base 5 times. Resolve the conflict by hand, or remove ai-fixme-blocked after main settles.',
   refused_ship: 'The change edits CI or Yarn or npm config. A team admin launches it again with Launch the agent, which allows those changes.',
   frozen: 'The fix needs a frozen path. A human unfreezes it in _scripts/check-frozen.ts or fixes the ticket by hand.',
-  launch_error: 'The launch failed with the error in the reason. Read fxa-sandbox-ctl progress KEY, fix the cause, then relaunch the ticket.',
+  launch_error: 'The launch failed with the error in the reason. Fix the cause, then a team admin relaunches it from this row.',
   operator: 'Do what the reason says, then remove ai-fixme-blocked.',
   jira: 'Read the Jira history for who added the label.',
   other: 'Read the Jira history for who added the label.',

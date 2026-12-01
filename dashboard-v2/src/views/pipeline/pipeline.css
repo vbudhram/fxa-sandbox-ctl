@@ -67,6 +67,11 @@
 .bdet { padding: 0 var(--s3) var(--s3); display: flex; flex-direction: column; gap: var(--s2); background: var(--infobg); box-shadow: inset 3px 0 0 var(--info); }
 .bdet .blks { display: flex; flex-wrap: wrap; gap: var(--s2); }
 .bdet .blk { flex: 1 1 200px; }
+.bdet .why p { color: var(--ink); } .bdet .why .facts { color: var(--dim); }
+.bdet .why details { margin-top: var(--s1); font-size: var(--t-label); } .bdet .why summary { cursor: pointer; font-weight: 600; }
+.bdet .why pre { margin: 4px 0 0; padding: var(--s1) var(--s2); max-height: 240px; overflow: auto; white-space: pre-wrap; word-break: break-word;
+  font: var(--t-label)/1.4 var(--mono); background: var(--panel); border: 1px solid var(--line); border-radius: var(--r-md); }
+.bdet .why .acts { margin-top: var(--s2); }
 .bdet .blk h3 { margin: 0; font-size: var(--t-sub); }
 .bdet .blk p { margin: 2px 0 0; font-size: var(--t-label); line-height: 1.45; color: var(--dim); }
 .bdet .acts { display: flex; flex-wrap: wrap; gap: 4px var(--s3); align-items: center; font-size: var(--t-sub); font-weight: 600; }

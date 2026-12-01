@@ -118,3 +118,33 @@ export function mergesPerDay(done: J[], n = 14, now = Date.now()): number[] {
   }
   return out;
 }
+
+// The kinds of block a relaunch can fix: the run failed, not a cap or a guard.
+export const RELAUNCH_KINDS = new Set(['stalled', 'dead_vm', 'launch_error']);
+export type Cause = { who: 'runner' | 'ticket' | 'unknown'; head: string; next: string };
+const RUNNER_ERR = /VM failed to boot|no ssh on|dead VM|could not reach/i;
+// What a `why` answer means, in plain words: who is at fault, and the next step.
+export function whyCause(w: J): Cause {
+  const [, stage = '', ...rest] = String(w.progress ?? '').split(' ');
+  const detail = rest.join(' ').replace(/ \d+m$/, ''), b = w.blocked, err = (w.errors ?? [])[0] ?? '';
+  const refused = w.result?.turns === 0 && w.result?.text ? String(w.result.text).replace(/\.+$/, '') : '';
+  if (stage === 'stalled' && detail.startsWith('goal-rejected')) {
+    const why = (detail.replace(/^goal-rejected:? ?/, '') || refused).replace(/\.+$/, '');
+    return /4000|over the .* cap/.test(why)
+      ? { who: 'ticket', head: 'The ticket\'s goal is too long for the agent to start.', next: 'Shorten the ticket\'s description, then relaunch.' }
+      : { who: 'runner', head: `The runner refused to start the agent: ${why || 'no reason given'}.`, next: 'Fix the runner first, then relaunch.' };
+  }
+  if (stage === 'stalled' && detail.startsWith('agent-blocked'))
+    return { who: 'ticket', head: `The agent says a step cannot pass: ${detail.replace(/^agent-blocked:? ?/, '')}.`, next: 'Answer it in Jira, or fix the step, then relaunch.' };
+  if (stage === 'stalled' && detail.startsWith('no-motion'))
+    return { who: 'unknown', head: 'The agent ran with no change to its files or commits.', next: 'Read the evidence. Relaunch once; a second stall blocks the ticket.' };
+  if (stage === 'stalled')
+    return { who: refused ? 'runner' : 'unknown', head: refused ? `The agent took no turn: ${refused}` : 'The agent ended without a handoff.', next: 'Read the evidence. Relaunch once if it looks like a one-off.' };
+  const text = stage === 'error' ? err : b ? b.reason : '';
+  if (b?.kind === 'dead_vm' || RUNNER_ERR.test(text))
+    return { who: 'runner', head: `The runner did not start or died: ${(text || 'the VM is gone').replace(/\.+$/, '')}.`, next: 'Relaunch it.' };
+  if (stage === 'error' || b?.kind === 'launch_error')
+    return { who: 'unknown', head: `The launch failed: ${(text || 'no error line').replace(/^ERROR: /, '').replace(/\.+$/, '')}.`, next: 'Read the error. Relaunch when its cause is fixed.' };
+  if (b?.kind === 'stalled') return { who: 'unknown', head: `It stalled twice: ${b.reason || 'no reason recorded'}.`, next: 'Read the evidence, then relaunch or label it rejected.' };
+  return { who: 'unknown', head: 'No failed run.', next: '' };
+}

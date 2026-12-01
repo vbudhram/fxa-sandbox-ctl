@@ -160,6 +160,8 @@ PIPELINE COMMANDS:
   jira-card <ISSUE-KEY>        Summary, status and assignee as JSON for a Slack card; null for a hidden ticket
   jira-get </rest/...>         A read-only Jira REST GET with the pipeline login, as JSON
   launch-now <ISSUE-KEY>       WRITE: a team admin launches a skipped or blocked ticket on a free slot, every tooling edit allowed
+  relaunch-now <ISSUE-KEY>     WRITE: a team admin relaunches a failed run: the same round, slot, context and tooling rules
+  why <ISSUE-KEY>              What happened to a ticket's last run, as JSON (the dashboard's What happened panel)
   ci-ok <ISSUE-KEY>            yes when a team admin asked on the ticket for a CI config change (the launch ships it), else no
   env                          The team's loaded PIPE_* settings (backend, workspace, stack dir, repos), with no login
   jira-write transition <KEY> <id> | label <KEY> add|remove <label>   One Jira write with the pipeline login
@@ -1821,6 +1823,75 @@ cmd_launch_now() {
 * CI, yarn and npm config edits may ship in this run." >/dev/null 2>&1 || true
   echo "${key} launched on ${slot}"
 }
+# _relaunch_save <KEY> <slot> <ctx> <ci> <rebase>   What relaunch-now repeats: the round, its context and CI files
+#   (copied, since /tmp does not last), and its tooling rules. A feedback context stays under feedback/: the launcher
+#   reads the run kind from that path.
+_relaunch_save() {
+  local d="${PIPE_STATE_DIR}/relaunch" c=""
+  case "$3" in */feedback/*) d="${d}/feedback" ;; esac
+  mkdir -p "$d" 2>/dev/null || return 0
+  if [ -n "$3" ]; then c="${d}/fxa-${1}-context.md"; [ "$3" -ef "$c" ] || cp "$3" "$c" 2>/dev/null || c=""; fi
+  if [ -n "$4" ] && ! [ "$4" -ef "${PIPE_STATE_DIR}/relaunch/fxa-${1}-ci.md" ]; then cp "$4" "${PIPE_STATE_DIR}/relaunch/fxa-${1}-ci.md" 2>/dev/null || true; fi
+  jq -nc --arg s "$2" --arg c "$c" --arg ci "$4" --arg r "${5:-}" --arg t "${FXA_ALLOW_TOOLING_EDITS:-}" --arg e "${FXA_ALLOW_CI_EDITS:-}" \
+    '{slot: $s, ctx: $c, ci: ($ci != ""), rebase: ($r != ""), tooling: ($t == "1"), ci_edits: ($e == "1")}' \
+    > "${PIPE_STATE_DIR}/${1}.relaunch.json" 2>/dev/null || true
+}
+# relaunch-now KEY   WRITE: a team admin relaunches a failed run from the dashboard: the same round on the same slot,
+#   with the same context and tooling rules. Only a run that failed: inflight and stalled or in error, or blocked
+#   stalled, dead_vm or launch_error. A refusal exits 2 (a 409).
+cmd_relaunch_now() {
+  local key a p why="" slot ctx out rc=0 blocked="" opts=(); key="$(_key "$1")"; a="${PIPE_STATE_DIR}/${key}.relaunch.json"
+  [ -s "$a" ] || { echo "ERROR: ${key} has no record of its last launch, so it cannot be relaunched from here" >&2; return 2; }
+  if jira_has_label "$key" "$(pipeline_label_for blocked)"; then
+    why="$(cut -f2 "${PIPE_STATE_DIR}/${key}.blocked-why" 2>/dev/null || true)"
+    case "$why" in stalled|dead_vm|launch_error) blocked=1 ;;
+      *) echo "ERROR: ${key} is blocked for ${why:-a reason} that a relaunch does not fix; use Launch the agent" >&2; return 2 ;; esac
+  else
+    p="$(pipeline_progress "$key" 2>/dev/null | awk '{print $2}')"
+    jira_has_label "$key" "$(pipeline_label_for inflight)" && { [ "$p" = stalled ] || [ "$p" = error ]; } \
+      || { echo "ERROR: ${key} has no failed run to relaunch (${p:-no run})" >&2; return 2; }
+  fi
+  slot="$(jq -r '.slot // ""' "$a")"; ctx="$(jq -r '.ctx // ""' "$a")"
+  [ -z "$ctx" ] || [ -f "$ctx" ] || { echo "ERROR: the context of ${key}'s last launch is gone; the pass relaunches it" >&2; return 2; }
+  [ "$(jq -r .rebase "$a")" = true ] && opts+=(--rebase)
+  [ "$(jq -r .ci "$a")" = true ] && opts+=(--ci "${PIPE_STATE_DIR}/relaunch/fxa-${key}-ci.md")
+  out="$(pipeline_lock)" || { echo "ERROR: cannot relaunch ${key} now: ${out}" >&2; return 2; }
+  if [ -n "$blocked" ] && ! cmd_label "$key" inflight >/dev/null; then pipeline_unlock; echo "ERROR: could not label ${key} inflight" >&2; return 1; fi
+  out="$(unset FXA_ALLOW_TOOLING_EDITS FXA_ALLOW_CI_EDITS
+    [ "$(jq -r .tooling "$a")" = true ] && export FXA_ALLOW_TOOLING_EDITS=1
+    [ "$(jq -r .ci_edits "$a")" = true ] && export FXA_ALLOW_CI_EDITS=1
+    cmd_launch "$key" "$slot" ${ctx:+"$ctx"} ${opts[@]+"${opts[@]}"} 2>&1)" || rc=$?
+  pipeline_unlock
+  if [ "$rc" != 0 ]; then
+    [ -z "$blocked" ] || cmd_label "$key" blocked "$why" "$(printf '%s' "$out" | grep -m1 '^ERROR' || echo 'the relaunch failed')" >/dev/null 2>&1 || true
+    printf '%s\n' "$out" >&2; return 1
+  fi
+  jira_comment "$key" "**Relaunched by a team admin**
+
+* ${FXA_TEAM_ACTOR:-A team admin} relaunched the last run from the dashboard on ${slot}: the same round, context and tooling rules." >/dev/null 2>&1 || true
+  echo "${key} relaunched on ${slot}"
+}
+# why KEY   What happened to a ticket's last run, for the dashboard: facts as JSON. The page says what they mean.
+cmd_why() {
+  local key log a res="" name; key="$(_key "$1")"; log="$(pipeline_launch_log "$key")"; a="${PIPE_STATE_DIR}/${key}.relaunch.json"
+  name="$(worktree_branch_for "$key")"
+  # The agent's last result line: the runner's own words when it ended with no turn (a refused /goal).
+  if [ "${FXA_VM_BACKEND:-tart}" = gce ] && vm_is_running "$name" 2>/dev/null; then
+    res="$(vm_exec_as_agent "$name" "grep -h '\"type\":\"result\"' /workspace/.fxa-auto-claude.jsonl 2>/dev/null | tail -1" 2>/dev/null \
+      | jq -r '"\(.num_turns) \(.result // "" | .[0:600])"' 2>/dev/null || true)"
+  fi
+  jq -nc --arg k "$key" --arg p "$(pipeline_progress "$key" 2>/dev/null || true)" --arg b "$(head -1 "${PIPE_STATE_DIR}/${key}.blocked-why" 2>/dev/null || true)" \
+    --arg kind "$( { grep -m1 -o 'Run kind: [a-z-]*' "$log" 2>/dev/null || true; } | awk '{print $3}')" \
+    --arg times "$(_launch_times "$key" 2>/dev/null | ci_scrub | tail -40 || true)" \
+    --arg err "$( { grep -m3 -E '^ERROR|fatal:' "$log" 2>/dev/null || true; } | ci_scrub)" \
+    --arg tail "$(tail -n 25 "$log" 2>/dev/null | ci_scrub || true)" --arg res "$(printf '%s' "$res" | ci_scrub)" \
+    --arg att "$(cat "${PIPE_STATE_DIR}/${key}.attempts" 2>/dev/null | tr -dc 0-9 || true)" --arg last "$(cat "$a" 2>/dev/null || echo null)" \
+    '{key: $k, progress: $p, kind: (if $kind == "" then null else $kind end), attempts: ($att | tonumber? // 0),
+      blocked: ($b | split("\t") | if length > 1 then {kind: .[1], reason: (.[2] // "")} else null end),
+      last_launch: ($last | fromjson? // null), times: ($times | split("\n") | map(select(length > 0))),
+      errors: ($err | split("\n") | map(select(length > 0))), tail: ($tail | split("\n")),
+      result: (if $res == "" then null else {turns: ($res | split(" ")[0] | tonumber? // null), text: ($res | sub("^[^ ]* "; ""))} end)}'
+}
 # rounds-give KEY   WRITE: one more review round for a ticket blocked at its round cap. Label it done
 # first, so a failed relabel changes nothing; then forget the noted comments, or the precheck sees
 # nothing new and the round never starts.
@@ -2329,6 +2400,7 @@ cmd_launch() {
     return 1
   fi
   printf '%s %s %s%s\n' "$(date +%s)" "$key" "$slot" "${rebase:+ rebase}" >> "$ledger"
+  _relaunch_save "$key" "$slot" "$ctx" "$ci" "$rebase"
   local args=(--pipeline "$PIPE_NAME" jira "$key" --create-pr --worktree "$slot" ${rebase:+--rebase})
   [ -n "${FXA_AGENT_RUNTIME:-${PIPE_AGENT_RUNTIME:-}}" ] && args+=(--runtime "${FXA_AGENT_RUNTIME:-$PIPE_AGENT_RUNTIME}")
   [ -n "$ctx" ] && args+=(--guardrails "$ctx")
@@ -3710,6 +3782,8 @@ main() {
     jira-card)  jira_card "$@" ;;
     jira-get)   jira_get "$@" ;;
     launch-now) pipeline_require && cmd_launch_now "$@" ;;
+    relaunch-now) pipeline_require && cmd_relaunch_now "$@" ;;
+    why) pipeline_require && cmd_why "$@" ;;
     ci-ok)      pipeline_require && { jira_admin_asked "${1:-}" && echo yes || echo no; } ;;
     env)        pipeline_require && pipeline_env ;;
     jira-write) jira_write "$@" ;;
