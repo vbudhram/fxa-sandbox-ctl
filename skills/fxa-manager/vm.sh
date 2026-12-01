@@ -254,7 +254,8 @@ on_vm() {
   local m="$HOME/.ssh/fxa-mux-$VM"
   ssh -S "$m" -O check x 2>/dev/null || gcloud compute ssh "$VM" --tunnel-through-iap --zone "$Z" --project "$P" --quiet \
     --ssh-flag=-oControlMaster=auto --ssh-flag="-oControlPath=$m" --ssh-flag=-oControlPersist=1800 --command true 2>"$err" >/dev/null </dev/null || rc=$?
-  [ "$rc" != 0 ] || ssh -S "$m" -o ControlMaster=no x 'bash -s' 2>>"$err" || rc=$?
+  # The remote command's stderr goes to the caller: its error is the answer (a refusal, a usage line).
+  [ "$rc" != 0 ] || ssh -S "$m" -o ControlMaster=no x 'bash -s' || rc=$?
   if [ "$rc" != 0 ]; then
     if grep -qiE 'reauthentication|refreshing your current auth tokens|gcloud auth login' "$err"; then
       echo "vm.sh: the gcloud login expired: run ! gcloud auth login" >&2

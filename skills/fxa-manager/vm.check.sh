@@ -10,7 +10,7 @@ VM=fxa-manager Z=z P=p
 hostname() { echo laptop; }
 # No shared connection, so the gcloud stub below answers: a live one on this laptop must never be used.
 HOME="$tmp"; MUX=down
-ssh() { case " $* " in *" -O check "*) [ "$MUX" = up ] ;; *) cat >/dev/null; echo "via-mux"; return 0 ;; esac; }
+ssh() { case " $* " in *" -O check "*) [ "$MUX" = up ] ;; *) cat >/dev/null; echo "via-mux"; [ -z "${REMOTE_ERR:-}" ] || { echo "$REMOTE_ERR" >&2; return 2; } ;; esac; }
 # gcloud fails the way an expired login does, the way a lost connection does, or the remote command fails.
 gcloud() { cat >/dev/null; case "$MODE" in
   login) echo "ERROR: (gcloud.compute.ssh) There was a problem refreshing your current auth tokens: Reauthentication failed. cannot prompt during non-interactive execution." >&2; return 1 ;;
@@ -24,6 +24,8 @@ MODE=remote; err="$(echo true | on_vm 2>&1 >/dev/null)"; rc=$?
 check "a failed remote command: its status, and gcloud's noise stays hidden" "3|" "$rc|$err"
 MUX=up; out="$(echo true | on_vm 2>/dev/null)"
 check "a shared connection that is up: plain ssh over it, no gcloud" "via-mux" "$out"
+REMOTE_ERR="ERROR: cannot launch FXA-1 now: a pass holds the lock"; err="$(echo true | on_vm 2>&1 >/dev/null)"; rc=$?; REMOTE_ERR=""
+check "a remote command that fails: its status and its own error reach the caller" "2|ERROR: cannot launch FXA-1 now: a pass holds the lock" "$rc|$err"
 
 # dev fn: the dev controller's functions, the GCE backend and FXA_FC_HOST, then the commands.
 D="$tmp/dev"; mkdir -p "$D/fxa-sandbox-ctl/lib" "$D/fxa-agent-bot"
