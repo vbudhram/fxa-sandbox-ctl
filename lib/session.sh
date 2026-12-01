@@ -1577,6 +1577,12 @@ _session_wrap_step() {
 # session_pr_status <key>   The session PR's CI, reviews and state, for the thread
 # to follow after Open PR. A failing check named in PIPE_INFRA_CHECKS is listed
 # as infra too: it is the repo's CI setup, not the change.
+# The run's head branch, then the base repo's open PRs from it: GitHub leaves a run's pull_requests empty for a fork.
+session_run_pr() {
+  local h=""
+  h="$(_retry gh api "repos/$1/actions/runs/$2" --jq '"\(.head_repository.owner.login):\(.head_branch)"')" || return 1
+  _retry gh api -X GET "repos/$1/pulls" -f state=open -f head="$h" --jq 'if length == 1 then .[0].html_url else empty end'
+}
 session_pr_status() {
   local url; url="$(session_get "$1" pr_url)"
   if [ -n "${2:-}" ]; then

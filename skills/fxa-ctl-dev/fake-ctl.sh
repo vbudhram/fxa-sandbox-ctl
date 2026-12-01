@@ -302,6 +302,7 @@ case "$cmd" in
       pr-status) if [[ "${2:-}" == https://* ]]; then jq -nc --arg u "$2" --arg st "${FAKE_TARGET_STATE:-OPEN}" '{state: $st, url: $u, draft: false, ci: "pass", running: false, reviews: [], mergeable: "MERGEABLE", jira: null, infra: [], failing: [], links: []}'
         else prstatus "$@"; fi ;;
       target-end) echo 0 ;;
+      run-pr) echo "${FAKE_RUN_PR:-}" ;;
       find-pr) for d in "$DIR"/agent-*; do k="${d##*/}"
           get "$k" fins | while read -r _ m s; do case "$m" in pr*) [ "$s" = - ] && u="$PR_URL" || u="https://github.com/$s/pull/999999"
             [ "$u" = "$1" ] && echo "$(get "$k" t0) $k"; esac; done; done | sort -rn | awk 'NR == 1 {print $2}' | {
