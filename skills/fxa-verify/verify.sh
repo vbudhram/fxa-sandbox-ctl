@@ -169,7 +169,8 @@ for p in $(printf '%s\n' "${!byproj[@]}" | sort); do
       if [ "${#at[@]}" -gt 0 ]; then add "${pre}$p tests" "$p" "TS_NODE_PROJECT=tsconfig.cjs.json npx mocha -r ts-node/register/transpile-only $(printf '%q ' "${at[@]}")"
       else add "${pre}$p tests" "." "echo 'fxa-auth-client: no test/<name>.ts for these files'"; fi ;;
     packages/123done)
-      add "${pre}$p tests" "." "echo '123done has no tests'" ;;
+      # No tests on main, so a fix adds a jest *.test.js beside the code (root jest, CommonJS, defaults).
+      add "${pre}$p tests" "$p" "npx jest --passWithNoTests --findRelatedTests $r" ;;
     apps/payments/next)
       # Checked 2026-09-27 on main: all 18 suites fail to transform in the VM
       # (babel-jest 30 under jest 29). CI covers them; do not blame the change.

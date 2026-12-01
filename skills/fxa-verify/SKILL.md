@@ -144,7 +144,8 @@ row is `CI`: all the related specs come near the whole suite. Full logs are in
 
 ## What it cannot cover
 
-- fxa-content-server and 123done have no unit tests: use `/fxa-functional-local`.
+- fxa-content-server has no unit tests: use `/fxa-functional-local`.
+- 123done has no tests on main. For a 123done fix, add a jest test beside the code (`packages/123done/<name>.test.js`, CommonJS). Root jest runs it with its defaults, and the verifier finds it as a related test.
 - fxa-shared: the helper runs the mirrored `test/<path>.spec.ts` with mocha
   (unit tests only) and `nestjs/` with Jest. A file with no mirrored spec is
   reported, not tested.
