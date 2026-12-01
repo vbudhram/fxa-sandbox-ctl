@@ -32,4 +32,8 @@ out="$(BAD=1 cmd_launch_now FXA-1 2>&1)"; rc=$?
 check "a launch refusal: unlocked, labelled blocked launch_error with its reason, no comment" \
   "1|lock|label FXA-1 inflight|launch FXA-1 fxa-auto-3 tooling=1|unlock|label FXA-1 blocked launch_error ERROR: refusing to launch FXA-1: 20 launches in 24 h|yes" \
   "$rc|$(log)|$(grep -q '20 launches' <<<"$out" && echo yes)"
+# The entry point runs with pipefail; freeslots prints a second batch after work, as the gce pool does.
+cmd_freeslots() { printf 'fxa-auto-3\n'; sleep 0.3; printf 'fxa-auto-4\nfxa-auto-5\n'; }
+out="$(set -o pipefail; FXA_TEAM_ACTOR=admin@example.com cmd_launch_now FXA-1 2>&1)"; rc=$?
+check "under pipefail, a slot from a two-batch free list still launches" "0|FXA-1 launched on fxa-auto-3" "$rc|$out"; log >/dev/null
 exit "$fail"

@@ -1802,7 +1802,8 @@ cmd_launch_now() {
     echo "ERROR: ${key} is already inflight" >&2; return 2
   fi
   out="$(pipeline_lock)" || { echo "ERROR: cannot launch ${key} now: ${out}" >&2; return 2; }
-  slot="$(cmd_freeslots 2>/dev/null | head -1)" || slot=""
+  # sed reads every line: head exits early, the next printf gets SIGPIPE, and pipefail drops the slot.
+  slot="$(cmd_freeslots 2>/dev/null | sed -n 1p)" || slot=""
   if [ -z "$slot" ]; then
     pipeline_unlock; echo "ERROR: no free slot for ${key}; try again when a run ends" >&2; return 2
   fi
