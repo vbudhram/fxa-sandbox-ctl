@@ -140,22 +140,30 @@ syncserver() {
 CLAUDE_CODE_VERSION=2.1.322
 CODEX_VERSION=0.167.0
 
+# node_release <version>   Install that exact Node release in /usr/local, as root. A GCE runner's boot runs this
+#   function too (lib/agent.sh), with the pinned tree's .nvmrc, so an image older than the .nvmrc still installs.
+node_release() {
+  local want a
+  want="$(printf '%s' "$1" | tr -d 'v \n')"
+  # FxA's preinstall refuses any Node but the exact one in .nvmrc.
+  [[ "$want" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "ERROR: .nvmrc is not a plain version: ${want}" >&2; return 1; }
+  # The marker, not node -v: a release unpacked over another leaves a mixed npm that
+  # cannot install, so a release is always unpacked onto a clean npm and corepack.
+  if [ "$(cat /usr/local/.node-release 2>/dev/null)" != "$want" ]; then
+    a="$(uname -m)"; case "$a" in x86_64) a=x64 ;; aarch64) a=arm64 ;; esac
+    rm -rf /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack
+    curl -fsSL "https://nodejs.org/dist/v${want}/node-v${want}-linux-${a}.tar.xz" \
+      | tar -xJ -C /usr/local --strip-components=1 --exclude='*.md' --exclude=LICENSE || return 1
+    echo "$want" > /usr/local/.node-release
+    echo "node ${want} installed" >&2
+  fi
+  hash -r
+  corepack enable
+}
+
 want="${1:-$(curl -fsSL https://raw.githubusercontent.com/mozilla/fxa/main/.nvmrc)}"
 want="$(printf '%s' "$want" | tr -d 'v \n')"
-# FxA's preinstall refuses any Node but the exact one in .nvmrc.
-[[ "$want" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "ERROR: .nvmrc is not a plain version: ${want}" >&2; exit 1; }
-
-# The marker, not node -v: a release unpacked over another leaves a mixed npm that
-# cannot install, so a release is always unpacked onto a clean npm and corepack.
-if [ "$(cat /usr/local/.node-release 2>/dev/null)" != "$want" ]; then
-  a="$(uname -m)"; case "$a" in x86_64) a=x64 ;; aarch64) a=arm64 ;; esac
-  rm -rf /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack
-  curl -fsSL "https://nodejs.org/dist/v${want}/node-v${want}-linux-${a}.tar.xz" \
-    | tar -xJ -C /usr/local --strip-components=1 --exclude='*.md' --exclude=LICENSE
-  echo "$want" > /usr/local/.node-release
-fi
-hash -r
-corepack enable
+node_release "$want"
 
 # One copy of each: an older image put another under /usr, beside the apt Node.
 rm -rf /usr/lib/node_modules/@anthropic-ai/claude-code /usr/bin/claude /usr/lib/node_modules/@openai/codex /usr/bin/codex

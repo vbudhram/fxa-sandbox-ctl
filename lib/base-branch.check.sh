@@ -12,7 +12,7 @@ cd "$tmp"
 eval "$(sed -n '/^_gce_pin_runner_tree() {/,/^}/p' "$here/agent.sh")"
 # The runner: the pin's one command goes to a file, and the runner answers with the pinned sha.
 vm_exec() { shift; case "$1" in test) return 0 ;; esac; printf '%s\n' "$*" >> "$tmp/pin.cmd"; echo "$FXA_PIN_SHA"; }
-LOG_DIR="$tmp"; S=1111111111111111111111111111111111111111 B=2222222222222222222222222222222222222222
+LOG_DIR="$tmp"; SANDBOX_ROOT="$here/.."; S=1111111111111111111111111111111111111111 B=2222222222222222222222222222222222222222
 pin() { : > "$tmp/pin.cmd"; FXA_WORKTREE_BASE="$1" FXA_PIN_SHA="$S" FXA_PIN_BASE_SHA="$B" FXA_PIN_BRANCH=agent-x _gce_pin_runner_tree r1 "$tmp" >/dev/null; }
 pin master
 check "a master base moves origin/master, and makes origin/main its alias when the repo has none" "1|1" \

@@ -530,9 +530,12 @@ _gce_pin_runner_tree() {
         && npx nx run-many -t build -p \"\$libs\" >> /tmp/fxa-pin-libs.log 2>&1 \
         || echo 'WARN: could not build the libs content needs; see /tmp/fxa-pin-libs.log' >&2
     fi"
-  local try
+  # Between the checkout and the install, as root: the Node in the tree's .nvmrc, so an image older than it still
+  # installs (03b-toolchain.sh's node_release, about 6 s when it differs). The checkout prints the old HEAD.
+  local node_fn; node_fn="$(sed -n '/^node_release() {/,/^}/p' "${SANDBOX_ROOT}/packer/scripts/03b-toolchain.sh")"
+  local try pick
   for try in 1 2 3; do
-  got="$(vm_exec "$name" sudo -u agent bash -c "export ${_RUNNER_GIT_ENV:-}; cd ${at} && old=\$(git rev-parse HEAD) && ${seturl}{ git cat-file -e ${sha}^{commit} 2>/dev/null || git fetch --quiet origin ${sha}; } && git checkout --quiet -B ${qbranch} ${sha}
+  pick="export ${_RUNNER_GIT_ENV:-}; cd ${at} && old=\$(git rev-parse HEAD) && ${seturl}{ git cat-file -e ${sha}^{commit} 2>/dev/null || git fetch --quiet origin ${sha}; } && git checkout --quiet -B ${qbranch} ${sha}
     if [ -n '${base_sha}' ]; then
       { git cat-file -e ${base_sha}^{commit} 2>/dev/null || git fetch --quiet origin ${base_sha}; } && git update-ref refs/remotes/origin/${base} ${base_sha}
       # The prompts and diffs name origin/main; a repo on another base (master) gets it as an alias.
@@ -545,8 +548,22 @@ _gce_pin_runner_tree() {
       rm -f \"\$(git rev-parse --git-dir)/FETCH_HEAD\" \"\$(git rev-parse --git-dir)/ORIG_HEAD\"
       git reflog expire --expire=now --all
     fi
+    echo \"\$old\""
+  # Quoted heredocs carry the agent's two scripts as text, so the root shell expands nothing in them.
+  got="$(vm_exec "$name" bash -c "pick=\$(cat <<'__FXA_PICK__'
+${pick}
+__FXA_PICK__
+)
+old=\$(sudo -u agent bash -c \"\$pick\") || exit 1
+${node_fn}
+v=\$(cat ${at}/.nvmrc 2>/dev/null); [ -z \"\$v\" ] || node_release \"\$v\" || echo 'WARN: could not install the Node in .nvmrc' >&2
+rest=\$(cat <<'__FXA_REST__'
+cd ${at}
 ${build}
-    git rev-parse HEAD" 2> >(grep -v 'unable to resolve' >&2) | tr -d '\r' | tail -1)" || true
+    git rev-parse HEAD
+__FXA_REST__
+)
+sudo -u agent bash -c \"old=\$old; \$rest\"" 2> >(grep -v 'unable to resolve' >&2) | tr -d '\r' | tail -1)" || true
   [ -n "$got" ] && break
   echo "  The runner did not answer the pin (try ${try} of 3)." >&2
   [ "$try" -lt 3 ] && sleep 10
