@@ -147,6 +147,9 @@ to run with `!` instead of trying it first:
   Write such a change to both `../fxa-agent-bot/.env` and `~/.config/fxa/bot.env.base` on the VM:
   fxa-secrets rebuilds the .env from the base, so a change in the .env alone is lost. `vm.sh status` warns.
 - Printing ssh commands or keys for a person (`vm.sh ssh`).
+- Pipeline writes on live through `vm.sh run`: `launch`, `label`, `pause`, `jira-write`. For a hand
+  launch, the command is `label KEY inflight`, then `launch KEY <slot>`: `launch` refuses a ticket
+  that is not inflight, because the next precheck stops the VM of such a ticket.
 - Entering a secret: `vm.sh secret <name>` prompts for it without echo. Run it in a real
   terminal: the `!` prefix has no tty for the hidden prompt.
 - The sandbox-agent transcript fetch in `ai/retro-sources.md` (it copies engineers' Slack and Jira
@@ -158,7 +161,7 @@ to run with `!` instead of trying it first:
 |---|---|
 | A runner prompt, a subagent, a skill | `skills/fxa-ctl-dev/agent-try.sh "<request>"`: on the laptop, about 20 s; no stack |
 | Anything a runner does | `fxa-sandbox-ctl session try --prompt "<request>"` on the manager: a real runner, no Slack |
-| A runner image script (`packer/scripts/`) | Ship and promote do not reach a runner. A GCE runner gets it only from a new image: `fxa-sandbox-ctl --backend gce image build` (about 30 min, your own gcloud login; ask the person first, it costs more than a session). A Firecracker slot gets `03b-toolchain`, `09-fxa-services`, `15-firefox` and `16-fxa-strapi` from its next refresh (`vm.sh fc refresh`); any other script needs a rootfs rebuild with `infra/firecracker/guest-provision.sh` in a build guest. `shipped.sh` warns when packer/ commits are newer than the GCE image |
+| A runner image script (`packer/scripts/`) | Ship and promote do not reach a runner. A GCE runner gets it only from a new image: `fxa-sandbox-ctl --backend gce image build` (about 30 min, your own gcloud login; ask the person first, it costs more than a session). Packer reads the application-default login: when it fails with `invalid_rapt`, the person runs `! gcloud auth application-default login`. A Firecracker slot gets `03b-toolchain`, `09-fxa-services`, `15-firefox` and `16-fxa-strapi` from its next refresh (`vm.sh fc refresh`); any other script needs a rootfs rebuild with `infra/firecracker/guest-provision.sh` in a build guest. `shipped.sh` warns when packer/ commits are newer than the GCE image |
 | A profile's guest scripts (provision, boot, ready) | `skills/fxa-ctl-dev/devslot.sh up <profile>` (the manager's `.env` gives the host), then `sync <profile> <guest dir>=<local dir>`, `run <profile> - < script.sh`, `reset`, `down`: a warm Firecracker slot. About 7 s for each run or reset, 17 s to sync 24 MB. The host stops an unused dev slot after 30 min |
 | A dashboard view (focus, routes, layout) | in `dashboard-v2/`: `npm run build && python3 e2e/serve.py --fixture ../skills/fxa-ctl-dev/page-fixture-<name>.json --port 4180`, then open `http://localhost:4180/#<route>` in the browser pane. Use a port from 4180: Playwright reuses 4174 and 4175. A Playwright test in `e2e/` makes the check permanent |
 | The bot, or the whole path from Slack | the dev bot, below |
@@ -269,6 +272,10 @@ the bot; `errors show <sig>` gives each occurrence; `errors resolve <sig> "<note
 closes one after a fix (it reopens if it happens again). A crash entry from a
 handled failure is a bug in the ERR trap's filter or a missing `|| true`.
 
+Known causes that are not a bug here:
+- `snapshot_refresh` with "The lockfile would have been modified" in `vm.sh fc log`: see the refresh table below.
+- A `ctl/crash` with exit 143 from before 9d5c9d22: a promote restarted the service mid-command. The trap now skips 143.
+
 ## The Firecracker snapshot
 
 Slack sessions restore a snapshot with the FxA stack running. On the Firecracker
@@ -297,6 +304,11 @@ changed pin makes the next refresh run even when fxa main has not moved.
 To bump both pins to the latest npm releases, run `bash skills/fxa-ctl-dev/bump-cli.sh`. Then commit,
 ship and promote: a promote that changes `03b-toolchain.sh` or `refresh.sh` starts `fc refresh` itself.
 
+Node is the exception to "only a new image reaches a GCE runner". The pin (`_gce_pin_runner_tree` in `lib/agent.sh`)
+runs `03b-toolchain.sh`'s `node_release` with the pinned tree's `.nvmrc`, between the checkout and the install,
+so an image older than a `.nvmrc` change still boots (about 6 s when the versions differ). Node 26 has no corepack:
+yarn comes from apt Node 24's `/usr/bin/corepack`, which `02-node.sh` installs. Keep that, or install corepack from npm.
+
 Causes of a failed refresh, and their fixes:
 
 | Log line | Cause | Fix |
@@ -305,6 +317,7 @@ Causes of a failed refresh, and their fixes:
 | `Class extends value undefined is not a constructor` | A Node release unpacked over another mixed two npm trees | `03b-toolchain.sh` removes npm and corepack first. Delete `/usr/local/.node-release` in the guest to force a clean install. |
 | `esbuild … couldn't be built`, and `bin/esbuild:1` then ELF bytes in the build log | A rebuild ran esbuild's `install.js` on its native `bin/esbuild` | `refresh.sh` deletes `node_modules/.yarn-state.yml` so yarn relinks from its cache |
 | `The CLOBBER file has been updated` | Firefox main needs a clobber build | The mozconfig has `AUTOCLOBBER=1` |
+| `The lockfile would have been modified by this install` | fxa main's `yarn.lock` does not match its package.json files (an upstream merge) | Not ours: the old snapshot stays. Check that `git log` on fxa main shows a later merge, and the next refresh passes. Close the alert with the commit. |
 | A tool shows an old version after an install | Another copy comes earlier on PATH (`/usr/local/bin` before `/usr/bin`) | Find every copy with `which -a <tool>`, or read the snapshot disk with `debugfs -R "stat <path>" rootfs.ext4` |
 
 Yarn writes each package's build log to `/tmp/xfs-*/build.log` in the guest, and
