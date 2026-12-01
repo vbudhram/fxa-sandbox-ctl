@@ -37,9 +37,8 @@ With no Jira access, still write the draft. Give it to the engineer to file by h
 
 ## Procedure
 
-Before step 1, show the engineer the read-only lookups you will run: `git fetch`, `git grep`, the
-`gh` PR search, and the Jira search. Wait for one approval, as `CLAUDE.md` requires for commands
-and network access.
+Run the read-only lookups (`git fetch`, `git grep`, `git show`, the `gh` PR search, the Jira search,
+CI logs) without asking. The request to file a ticket approves them.
 
 1. **Ground on current main.** In the repo root, run `git fetch origin main`. Read code
    only with `git grep -n <pat> origin/main -- <path>` and `git show origin/main:<file> | cat -n`,
@@ -56,12 +55,13 @@ and network access.
    "consider", "or", "should we", "to discuss", "TBD", "decide", or an assumption. Typical ones:
    which of two approaches, where a migrated page lives, what a signed-out user sees, client or
    server, one PR or several.
-3. **Ask the engineer, and wait.** Put each open decision to the engineer as one short question
-   with a recommended answer (use AskUserQuestion). Do not write the final draft while a question is
-   open. An assumption you write into the ticket is an open question in disguise.
-   - Ask at most 4 questions per round, the ones that change scope first.
-   - Put the minor decisions in a "Defaults I will use" list, and offer "take the recommendations"
-     as a single reply that accepts every default.
+3. **Ask only real forks, in one round.** A real fork is two approaches the code supports. When
+   grounding gives one clear fix (for example a precedent in the same file), ask nothing and go to
+   step 4. Otherwise ask once, in plain text, as numbered options with the recommendation first. An
+   assumption you write into the ticket is an open question in disguise.
+   - Ask at most 4 questions, the ones that change scope first.
+   - Do not ask about minor choices. Take the recommended default, and name it in the report after
+     you file.
 4. **Check the blockers.** A security vulnerability goes to the private team (fxa-private), whose PR
    opens in the private repo mozilla/fxa-private: give it the `security` label as well as `ai-fixme`.
    Without that label, the public team takes it, and its public PR publishes the fix before a release.
@@ -88,14 +88,20 @@ and network access.
 5. **Size it for one PR.** If the work has parts that could ship alone, propose one ticket per
    part, and say which one goes first.
 6. **Write the ticket** with the template below. Every heading is required. Write "None" when a
-   section is empty.
-7. **Show the draft and file only after approval.** With the Atlassian MCP, call
-   `createJiraIssue` with project `FXA`, issue type `Task`, label `ai-fixme`, and a markdown
-   description. Or use the Atlassian CLI:
+   section is empty. For a flaky test or CI step, keep each section to the facts: the failing run,
+   the log line that shows the cause, and the one change.
+7. **File it. Do not show the draft.** The engineer does not review drafts. With the Atlassian MCP,
+   call `createJiraIssue` with project `FXA`, issue type `Task`, `additional_fields: {"labels":
+   ["ai-fixme"]}`, and a markdown description. Or use the Atlassian CLI:
    `acli jira workitem create -p FXA -t Task -s "<summary>" --description-file <file> -l ai-fixme`
    For a security vulnerability, the labels are `ai-fixme` and `security` (`-l ai-fixme,security`).
-   Set the parent epic when the ticket belongs to one. Report the new key and
-   `https://mozilla-hub.atlassian.net/browse/<KEY>`.
+   Set the parent epic when the ticket belongs to one.
+   - Confirm the label with `acli jira workitem view <KEY> --fields labels --json`. Without
+     `--fields labels`, the JSON leaves the labels out.
+   - Report, per ticket: the key, `https://mozilla-hub.atlassian.net/browse/<KEY>`, the summary, the
+     root cause in one line, and each default you took.
+   - Still stop and ask before you file a security ticket, or a ticket that needs a sign-off from
+     step 4.
 
 ## Template
 
