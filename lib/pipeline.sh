@@ -764,8 +764,13 @@ _pipeline_stalled_reason() {
     if [ -s "${wt}/.fxa-auto-blocked.txt" ]; then
       printf 'agent-blocked: %s' "$(head -1 "${wt}/.fxa-auto-blocked.txt" | tr -cd 'A-Za-z0-9 ._:/,-' | tr -s ' ' | cut -c1-120)"; return 0
     fi
-    if grep -q '"type":"result".*"num_turns":0[,}]' "${wt}/.fxa-auto-claude.jsonl" 2>/dev/null; then
-      printf 'goal-rejected'; return 0
+    # A run with no turn: /goal was refused (too long, or a host setting). On gce the transcript is on the runner.
+    local res=""
+    if [ "${FXA_VM_BACKEND:-tart}" = gce ]; then
+      res="$(vm_exec_as_agent "$name" "grep -h '\"type\":\"result\"' /workspace/.fxa-auto-claude.jsonl 2>/dev/null | tail -1" 2>/dev/null || true)"
+    else res="$(grep -h '"type":"result"' "${wt}/.fxa-auto-claude.jsonl" 2>/dev/null | tail -1 || true)"; fi
+    if grep -q '"num_turns":0[,}]' <<< "$res"; then
+      printf 'goal-rejected: %s' "$(jq -r '.result // ""' <<< "$res" 2>/dev/null | head -1 | tr -cd 'A-Za-z0-9 ._:/,()-' | tr -s ' ' | cut -c1-120)"; return 0
     fi
     printf 'exited-without-handoff'; return 0
   fi

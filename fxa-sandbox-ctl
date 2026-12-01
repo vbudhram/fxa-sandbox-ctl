@@ -1588,6 +1588,9 @@ cmd_precheck() {
       _work "reconcile: ${line%% *} labelled blocked launch_error: ${le}"; continue
     fi
     case "$line" in *RED-INFRA*) infra=$((infra + 1)) ;; esac
+    # The sweep below then sees the comments again, and wakes the pass for a new round.
+    [[ "$line" =~ ^([A-Z][A-Z0-9]*-[0-9]+)\ stalled\ goal-rejected ]] && _feedback_zero_turn_back "${BASH_REMATCH[1]}" \
+      && _info "reconcile: ${BASH_REMATCH[1]} gave back its feedback round: the agent took no turn"
     if printf '%s' "$line" | grep -qE "$judge_re"; then
       key="${line%% *}"; fp="$(printf '%s' "$line" | sed -E 's/ running=0/ ended/; s/ (ok|running)=[0-9]+//g; s/ (stalled .*) [0-9]+m$/ \1/')"; noted="${PIPE_STATE_DIR}/${key}.judge-noted"
       judged="${judged} ${key}"
@@ -2203,15 +2206,27 @@ _jira_ready_comment() {
     && printf '%s\n' "$pr" > "$mark" || echo "WARN: ready comment failed for $key" >&2
 }
 
-# _feedback_round_back <KEY>   A feedback round that never started: its comments are unhandled again,
-# and it does not count toward the review-round cap.
+# _feedback_round_back <KEY> [counter]   A feedback round that never started: its comments are unhandled again,
+# and it does not count toward the review-round cap (feedback-rounds, or feedback-admin-rounds).
 _feedback_round_back() {
-  local f="${PIPE_STATE_DIR}/${1}.feedback-rounds" n=""
+  local f="${PIPE_STATE_DIR}/${1}.${2:-feedback-rounds}" n=""
   # Without an acted file, unack would empty the seen file.
   if [ -s "${PIPE_STATE_DIR}/${1}.feedback-acted" ]; then _feedback_unack "$1"; fi
   n="$(tr -dc 0-9 < "$f" 2>/dev/null || true)"
   if [ "${n:-0}" -gt 0 ]; then echo "$((10#$n - 1))" > "$f"; fi
   echo "  The feedback round did not start: its comments are open again, and the round does not count." >&2
+}
+
+# _feedback_zero_turn_back <KEY>   A feedback round whose agent took no turn gives back its comments and the
+# counter it bumped (the newer one), once for each set of comments: a fault that stays cannot loop the round.
+_feedback_zero_turn_back() {
+  local key="$1" mark="${PIPE_STATE_DIR}/${1}.round-back" ids c=feedback-rounds
+  grep -q '^Run kind: feedback' "$(pipeline_launch_log "$key")" 2>/dev/null || return 1
+  ids="$(sort -u "${PIPE_STATE_DIR}/${key}.feedback-acted" 2>/dev/null | tr '\n' ' ')"
+  [ -n "$ids" ] && [ "$ids" != "$(cat "$mark" 2>/dev/null || true)" ] || return 1
+  [ "$(_mtime "${PIPE_STATE_DIR}/${key}.feedback-admin-rounds" 2>/dev/null || echo 0)" -gt "$(_mtime "${PIPE_STATE_DIR}/${key}.feedback-rounds" 2>/dev/null || echo 0)" ] \
+    && c=feedback-admin-rounds
+  _feedback_round_back "$key" "$c" 2>/dev/null && printf '%s\n' "$ids" > "$mark"
 }
 
 # A launch that died before the agent started left the ticket inflight with no
