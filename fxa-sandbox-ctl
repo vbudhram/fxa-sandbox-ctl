@@ -1576,7 +1576,7 @@ cmd_precheck() {
   # The same judgment line wakes one pass, then one an hour while it stays, so a stuck ticket is
   # retried without waking every pass (every 5 min) until a person acts. The ok= and running=
   # counts move while CI runs, and a stall's minutes grow each pass, so they are not part of the
-  # line's fingerprint.
+  # line's fingerprint. The end of the run is: a pass that waited for it to rerun a flake wakes then.
   local judged="" now_s le_re='^[A-Z][A-Z0-9]*-[0-9]+ error (.*)$' le=""; now_s="$(date +%s)"
   while IFS= read -r line; do
     [ -n "$line" ] || continue
@@ -1589,7 +1589,7 @@ cmd_precheck() {
     fi
     case "$line" in *RED-INFRA*) infra=$((infra + 1)) ;; esac
     if printf '%s' "$line" | grep -qE "$judge_re"; then
-      key="${line%% *}"; fp="$(printf '%s' "$line" | sed -E 's/ (ok|running)=[0-9]+//g; s/ (stalled .*) [0-9]+m$/ \1/')"; noted="${PIPE_STATE_DIR}/${key}.judge-noted"
+      key="${line%% *}"; fp="$(printf '%s' "$line" | sed -E 's/ running=0/ ended/; s/ (ok|running)=[0-9]+//g; s/ (stalled .*) [0-9]+m$/ \1/')"; noted="${PIPE_STATE_DIR}/${key}.judge-noted"
       judged="${judged} ${key}"
       if [ "$fp" = "$(cat "$noted" 2>/dev/null || true)" ] && [ $(( now_s - $(_mtime "$noted") )) -lt "${FXA_PASS_REJUDGE_S:-3600}" ]; then
         _info "reconcile: $line (reported before, unchanged)"
@@ -3471,11 +3471,12 @@ cmd_session() {
     sh) _session_key "${2:-}" && [ "${3:-}" = --by ] && { [ -z "${5:-}" ] || [ "$5" = --admin ]; } \
         || { echo "usage: session sh <key> --by <slack user> [--admin] < command" >&2; return 2; }
       session_sh "$2" "${4:-}" "$([ "${5:-}" = --admin ] && echo 1 || echo 0)" ;;
-    # The newest session that made or worked on a PR, for !stack checkout: null for none.
+    # The newest session that made or worked on a PR, for !stack checkout, else the pipeline ticket that made it: null for none.
     find-pr) [[ "${2:-}" =~ ^https://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/pull/[0-9]+$ ]] || { echo "usage: session find-pr <PR link>" >&2; return 2; }
-      _session_records | jq -sc --arg u "$2" '[.[] | select(.pr_url == $u or .review_pr == $u or any((.trees // [])[]; .pr_url == $u or .review_pr == $u))]
+      local fp; fp="$(_session_records | jq -sc --arg u "$2" '[.[] | select(.pr_url == $u or .review_pr == $u or any((.trees // [])[]; .pr_url == $u or .review_pr == $u))]
         | sort_by(-(.created // 0)) | first | if . then {key, state, profile: (.profile // ""), thread: (.thread // null), owner}
-          + {live: (.state | IN("starting", "active", "wrapping"))} else null end' ;;
+          + {live: (.state | IN("starting", "active", "wrapping"))} else null end')"
+      [ "$fp" = null ] && fp="$(pipeline_find_pr "$2")"; echo "${fp:-null}" ;;
     # run-pr <Actions run link>: the one open PR of the run's branch, for a tag that links a run; empty for none.
     run-pr) [[ "${2:-}" =~ ^https://github\.com/([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)/actions/runs/([0-9]+)(/|$) ]] \
         || { echo "usage: session run-pr <Actions run link>" >&2; return 2; }

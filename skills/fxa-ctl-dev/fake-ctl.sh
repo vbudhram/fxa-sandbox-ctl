@@ -29,6 +29,7 @@
 #   FAKE_ANSWER_JIRA  one @@jira-draft JSON per line: the nth quick look returns line n (the last one after that)
 #   FAKE_PROFILES  a JSON array of teams (profile list's shape) in place of the real controller
 #   FAKE_FIND_PR_PROFILE  the team find-pr reports for the session that made the PR (default none)
+#   FAKE_FIND_PR_PIPELINE find-pr reports that pipeline ticket as the PR's maker (default none)
 #   FAKE_TARGET_STATE  pr-status of a thread target's PR URL: OPEN (default), MERGED or CLOSED
 #   FAKE_TAPE      a recorded session to replay: {sessions: [{turns: [{steps, diff, events, end}]}]}. The nth task
 #                  plays sessions[n]; its turn n ends with turns[n].end (a turn_end, question or error
@@ -303,7 +304,8 @@ case "$cmd" in
         else prstatus "$@"; fi ;;
       target-end) echo 0 ;;
       run-pr) echo "${FAKE_RUN_PR:-}" ;;
-      find-pr) for d in "$DIR"/agent-*; do k="${d##*/}"
+      find-pr) [ -n "${FAKE_FIND_PR_PIPELINE:-}" ] && { jq -nc --arg k "$FAKE_FIND_PR_PIPELINE" '{pipeline: $k, team: "fxa"}'; exit 0; }
+        for d in "$DIR"/agent-*; do k="${d##*/}"
           get "$k" fins | while read -r _ m s; do case "$m" in pr*) [ "$s" = - ] && u="$PR_URL" || u="https://github.com/$s/pull/999999"
             [ "$u" = "$1" ] && echo "$(get "$k" t0) $k"; esac; done; done | sort -rn | awk 'NR == 1 {print $2}' | {
           read -r k || { echo null; exit 0; }

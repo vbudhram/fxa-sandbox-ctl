@@ -61,6 +61,20 @@ pipeline_conf_lint() {
 # pipeline_folder_teams   The folder teams: a folder under profiles/ with a profile.conf. A folder with
 # only a record team's boot.sh or skills is not one, and does not reserve its name.
 pipeline_folder_teams() { local f; for f in "${SANDBOX_ROOT}"/profiles/*/profile.conf; do [ -f "$f" ] && basename "$(dirname "$f")"; done | LC_ALL=C sort; return 0; }
+# pipeline_find_pr <PR link>   {pipeline: KEY, team} when a team's pipeline ran the ticket of that PR's branch, else nothing.
+pipeline_find_pr() {
+  local slug head="" n
+  slug="$(cut -d/ -f4-5 <<< "$1" | tr '[:upper:]' '[:lower:]')"
+  head="$(_retry gh pr view "$1" --json headRefName,isCrossRepository --jq 'select(.isCrossRepository | not) | .headRefName' 2>/dev/null)" || return 0
+  [ -n "$head" ] || return 0
+  for n in $(pipeline_profile_names); do
+    ( pipeline_load "$n" >/dev/null 2>&1 && [ "$(tr '[:upper:]' '[:lower:]' <<< "${PIPE_REPO_SLUG:-}")" = "$slug" ] \
+        && [ -e "${PIPE_STATE_DIR}/$(worktree_key_for "$head").launch.log" ] \
+        && jq -nc --arg k "$(worktree_key_for "$head")" --arg t "$n" '{pipeline: $k, team: $t}' ) && return 0
+  done
+  return 0
+}
+
 # pipeline_profile_names   Every team: the folder teams, then the records in FXA_TEAMS_DIR.
 pipeline_profile_names() {
   { pipeline_folder_teams; ls "$FXA_TEAMS_DIR" 2>/dev/null | sed -n 's/\.json$//p' | grep -vx index || true; } | awk '!seen[$0]++'

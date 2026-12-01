@@ -21,6 +21,11 @@ echo "FXA-9 pr #90 RED ok=3 fail=1 running=5" > "$tmp/line"
 check "an in-flight PR goes red: the pass wakes" "reconcile:" "$(q)"
 echo "FXA-9 pr #90 RED ok=6 fail=1 running=2" > "$tmp/line"
 check "the same red, only ok and running moved: quiet" "quiet: 0 q" "$(q)"
+echo "FXA-9 pr #90 RED ok=7 fail=1 running=0" > "$tmp/line"
+check "the same red, and the run ended: the pass wakes, so it can rerun a flake" "reconcile:" "$(q)"
+echo "FXA-9 pr #90 RED ok=7 fail=1 running=0" > "$tmp/line"
+check "the ended red again: quiet" "quiet: 0 q" "$(q)"
+echo "FXA-9 pr #90 RED ok=3 fail=1 running=5" > "$tmp/line"; q >/dev/null; q >/dev/null
 check "the pass records what woke it, and that the quiet one woke nothing" '{"reconcile":1}|{}' \
   "$(jq -c .woke "$tmp/passes.jsonl" | sed -n 1p)|$(jq -c .woke "$tmp/passes.jsonl" | sed -n 2p)"
 echo "FXA-9 pr #90 RED ok=6 fail=2 running=0" > "$tmp/line"
