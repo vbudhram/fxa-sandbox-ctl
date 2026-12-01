@@ -25,6 +25,7 @@ assigned() { local k; k="\$(refuse)"; }
 grepped() { local k; k="\$(grep x "$tmp/nope")"; }
 subbed() { ( handled ); return; }
 piped() { yes | head -1 >/dev/null; }
+termed() { sleep 5 & local p=\$!; kill -TERM \$p; wait \$p; }
 main() { _ERR_CONTEXT="\$*"; set -E; trap 'errors_err_trap \$? "\$BASH_COMMAND"' ERR; expected; "\$@"; }
 main "\$@"
 EOF
@@ -59,6 +60,10 @@ check "a handled grep miss records nothing" "0" "$( [ -f "$FXA_ERRORS_FILE" ] &&
 rm -f "$FXA_ERRORS_FILE"
 bash "$tmp/prog.sh" piped >/dev/null 2>&1
 check "a reader closing the pipe is not a crash" "0" "$( [ -f "$FXA_ERRORS_FILE" ] && wc -l < "$FXA_ERRORS_FILE" | tr -d ' ' || echo 0)"
+
+rm -f "$FXA_ERRORS_FILE"
+bash "$tmp/prog.sh" termed >/dev/null 2>&1
+check "a child killed by SIGTERM (a restart) is not a crash" "0" "$( [ -f "$FXA_ERRORS_FILE" ] && wc -l < "$FXA_ERRORS_FILE" | tr -d ' ' || echo 0)"
 
 # Signatures group the same bug across sessions and lines.
 source "$here/errors.sh"

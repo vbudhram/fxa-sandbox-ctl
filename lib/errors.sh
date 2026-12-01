@@ -68,6 +68,8 @@ errors_err_trap() {
   [[ "$cmd" =~ ^return([[:space:]]|$) ]] && return 0
   # SIGPIPE: a reader such as `| head` closed the pipe early.
   [ "$rc" = 141 ] && return 0
+  # SIGTERM: a stop or a service restart (a promote) killed the command; that is not a bug here.
+  [ "$rc" = 143 ] && return 0
   declare -F "${cmd%%[[:space:]]*}" >/dev/null 2>&1 && return 0
   # The same in a subshell: ( own_function ... ), as the --repo path's ( _tree_enter ... && cmd_session ... ).
   [[ "$cmd" =~ ^\([[:space:]]*([A-Za-z_][A-Za-z0-9_]*) ]] && declare -F "${BASH_REMATCH[1]}" >/dev/null 2>&1 && return 0
