@@ -197,6 +197,8 @@ check "a team with no release workflow is refused" "refused: team fxa has no rel
 PIPE_RELEASE_WORKFLOW=release-stage.yml PIPE_SMOKE_WORKFLOW=smoke-stage.yml
 check "the inputs parse, and an override reason is not an input" "train=349|dry_run=false|1" \
   "$(_ask_release_inputs 'release train=349 dry_run=false' | paste -sd'|' -)|$(_ask_one $k 1 Ana 'release train=349 override_ci_reason=flake' | grep -c 'override_ci_reason is not an input')"
+check "unreviewed names PR numbers only" "unreviewed=351,365|refused: unreviewed=351;rm is not a valid unreviewed." \
+  "$(_ask_release_inputs 'release dry_run=false unreviewed=351,365' | grep unreviewed)|$(_ask_release_inputs 'release unreviewed=351;rm' | tail -1)"
 check "a short sha, an unknown input or a bad tag is refused" "1|1|1" \
   "$(_ask_one $k 1 Ana 'release sha=abc' | grep -c 'sha=abc is not a valid sha')|$(_ask_one $k 1 Ana 'release ref=evil' | grep -c 'ref is not an input')|$(_ask_one $k 1 Ana 'smoke tag=latest' | grep -c 'not a valid tag')"
 check "a smoke ask takes environment stage or production, and refuses any other value" "tag=v1.350.2|environment=production|1" \

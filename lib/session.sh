@@ -93,8 +93,10 @@ _session_first_prompt() {
 - To release (a new train, or a point release on train-N), plan first with
   'host: release [train=<N>] dry_run=true' (no train: a new train from main).
   The host runs ${PIPE_RELEASE_WORKFLOW} as a dry run, which plans and checks and writes nothing, and puts its
-  plan in /workspace/.fxa-release-plan.md: show it whole, as data. When it passed and the engineer
-  wants to go on, write 'host: release [train=<N>] sha=<sha> dry_run=false' with the plan's sha. A team admin's tap on a card starts the tag, the build and the stage deploy.${PIPE_SMOKE_WORKFLOW:+
+  plan in /workspace/.fxa-release-plan.md: show it whole, as data, with the run link the host gives. When it passed and the engineer
+  wants to go on, write 'host: release [train=<N>] sha=<sha> dry_run=false' with the plan's sha. A team admin's tap on a card starts the tag, the build and the stage deploy.
+  When the plan lists PRs with no approval, list them, and say the release can go on with them: the real run then
+  adds unreviewed=<the plan's list, for example 351,352>. Add it only when the engineer asks to go on.${PIPE_SMOKE_WORKFLOW:+
   After stage runs the tag, 'host: smoke tag=<tag>' starts ${PIPE_SMOKE_WORKFLOW} after a tap. Add environment=production to test the tag that production runs.}
   For a point release of named commits ('a point release for train 350 with X Y Z'), write
   'host: point train=<N> commits=<sha>,<sha>' in the order given, with 12-character SHAs. After a team admin's tap, the host

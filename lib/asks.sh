@@ -284,7 +284,7 @@ _ask_rerun() {
 # 'smoke tag=<tag> [environment=stage|production]'.
 # It dispatches only the workflows the team record names, on the team's work repo; the workflow does every release
 # check itself.
-_ASK_RELEASE_KEYS='train sha dry_run'
+_ASK_RELEASE_KEYS='train sha dry_run unreviewed'
 
 # _ask_release_inputs <line>   The workflow inputs, one "key=value" a line; fails with the refusal.
 _ask_release_inputs() {
@@ -302,6 +302,7 @@ _ask_release_inputs() {
       release:sha) [[ "$v" =~ ^[0-9a-f]{40}$ ]] ;;
 
       release:dry_run) [[ "$v" =~ ^(true|false)$ ]] ;;
+      release:unreviewed) [[ "$v" =~ ^[1-9][0-9]{0,6}(,[1-9][0-9]{0,6}){0,49}$ ]] ;;
 
       *) echo "refused: ${k} is not an input of the ${action} ask."; return 1 ;;
     esac || { echo "refused: ${k}=${v} is not a valid ${k}."; return 1; }
