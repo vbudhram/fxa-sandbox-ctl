@@ -284,7 +284,7 @@ _ask_rerun() {
 # 'smoke tag=<tag> [environment=stage|production]'.
 # It dispatches only the workflows the team record names, on the team's work repo; the workflow does every release
 # check itself.
-_ASK_RELEASE_KEYS='train sha dry_run unreviewed'
+_ASK_RELEASE_KEYS='train sha dry_run flagged'
 
 # _ask_release_inputs <line>   The workflow inputs, one "key=value" a line; fails with the refusal.
 _ask_release_inputs() {
@@ -302,7 +302,7 @@ _ask_release_inputs() {
       release:sha) [[ "$v" =~ ^[0-9a-f]{40}$ ]] ;;
 
       release:dry_run) [[ "$v" =~ ^(true|false)$ ]] ;;
-      release:unreviewed) [[ "$v" =~ ^[1-9][0-9]{0,6}(,[1-9][0-9]{0,6}){0,49}$ ]] ;;
+      release:flagged) [[ "$v" =~ ^[1-9][0-9]{0,6}(,[1-9][0-9]{0,6}){0,49}$ ]] ;;
 
       *) echo "refused: ${k} is not an input of the ${action} ask."; return 1 ;;
     esac || { echo "refused: ${k}=${v} is not a valid ${k}."; return 1; }
@@ -370,8 +370,17 @@ _ask_release() {
   } > "${dir}/.fxa-release-plan.md"
   COPYFILE_DISABLE=1 tar -czf "${dir}/p.tgz" -C "$dir" .fxa-release-plan.md && vm_put "$(worktree_branch_for "$key")" "${dir}/p.tgz" /workspace >/dev/null 2>&1 \
     || { rm -rf "$dir"; echo "done: the plan ran (${st#* }): ${url}, but it did not reach the runner."; return 0; }
+  # A plan that passed puts the real run on a card at once, with the plan's commit and flagged PRs: one tap goes on.
+  local sha="" fl="" real="" card=""
+  if [ "${st#* }" = success ]; then
+    sha="$(sed -n 's/^- Commit: `\([0-9a-f]\{40\}\)`.*/\1/p' "${dir}/.fxa-release-plan.md" | head -1)"
+    fl="$(sed -n 's/^- Flagged:.*(flagged=\([0-9,]*\))$/\1/p' "${dir}/.fxa-release-plan.md" | head -1)"
+    train="$(_ask_release_get "$line" train)"
+    real="release${train:+ train=${train}} sha=${sha} dry_run=false${fl:+ flagged=${fl}}"
+    [ -z "$sha" ] || card="$(_asks_card "$key" "$who" "$real" 2>&1 | tail -1)" || true
+  fi
   rm -rf "$dir"
-  echo "done: the plan ran (${st#* }): ${url}. Read /workspace/.fxa-release-plan.md and show it."
+  echo "done: the plan ran (${st#* }): ${url}. Read /workspace/.fxa-release-plan.md and show it.${card:+ For the real run: ${card}}"
 }
 
 # A point ask: 'point train=<N> commits=<sha>,<sha>'. The host cherry-picks each commit with -x onto point/<next tag>

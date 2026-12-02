@@ -197,8 +197,8 @@ check "a team with no release workflow is refused" "refused: team fxa has no rel
 PIPE_RELEASE_WORKFLOW=release-stage.yml PIPE_SMOKE_WORKFLOW=smoke-stage.yml
 check "the inputs parse, and an override reason is not an input" "train=349|dry_run=false|1" \
   "$(_ask_release_inputs 'release train=349 dry_run=false' | paste -sd'|' -)|$(_ask_one $k 1 Ana 'release train=349 override_ci_reason=flake' | grep -c 'override_ci_reason is not an input')"
-check "unreviewed names PR numbers only" "unreviewed=351,365|refused: unreviewed=351;rm is not a valid unreviewed." \
-  "$(_ask_release_inputs 'release dry_run=false unreviewed=351,365' | grep unreviewed)|$(_ask_release_inputs 'release unreviewed=351;rm' | tail -1)"
+check "flagged names PR numbers only" "flagged=351,365|refused: flagged=351;rm is not a valid flagged." \
+  "$(_ask_release_inputs 'release dry_run=false flagged=351,365' | grep flagged)|$(_ask_release_inputs 'release flagged=351;rm' | tail -1)"
 check "a short sha, an unknown input or a bad tag is refused" "1|1|1" \
   "$(_ask_one $k 1 Ana 'release sha=abc' | grep -c 'sha=abc is not a valid sha')|$(_ask_one $k 1 Ana 'release ref=evil' | grep -c 'ref is not an input')|$(_ask_one $k 1 Ana 'smoke tag=latest' | grep -c 'not a valid tag')"
 check "a smoke ask takes environment stage or production, and refuses any other value" "tag=v1.350.2|environment=production|1" \
@@ -210,13 +210,21 @@ check "a dry run passes the gate for a non-admin; a real run and smoke do not" "
 rgh() { printf '%s|%s\n' "${GH_TOKEN:-}" "$*" >> "$tmp/gh"
   case "$*" in *dispatches*) echo 77 ;; *contents/.github/workflows/*) echo "${BLOB:-aaaaaaaaaaaaaaaa}" ;; *runs/77/jobs*) echo 5 ;; *runs/77*) echo "completed success" ;;
     *jobs/5/logs*) case "$*" in *--allow-escape-sequences*) ;; *) echo 'the response contains terminal escape sequences' >&2; return 1 ;; esac
-      printf '2026-11-19T20:00:00.1Z ##[group]Run plan\n2026-11-19T20:00:01.1Z \033[36;1m### Release plan: v1.349.4\033[0m\n2026-11-19T20:00:01.3Z - Commit: x ghp_abcdefghijklmnop\n2026-11-19T20:00:02.1Z ##[group]Run post\n' ;; esac; }
+      printf '2026-11-19T20:00:00.1Z ##[group]Run plan\n2026-11-19T20:00:01.1Z \033[36;1m### Release plan: v1.349.4\033[0m\n2026-11-19T20:00:01.3Z - Commit: x ghp_abcdefghijklmnop\n%s2026-11-19T20:00:02.1Z ##[group]Run post\n' "${PLAN_EXTRA:-}" ;; esac; }
 vm_put() { tar -xzf "$2" -C "$tmp" && echo "put $3" >> "$tmp/vm"; }
 new; : > "$tmp/gh"; : > "$tmp/vm"
 got="$(gh() { rgh "$@"; }; sleep() { :; }; _ask_one $k 0 Bo 'release train=349 sha=0c8976e40f93c55462a37854c9d4432a8917ab60')"
 check "a dry run dispatches once with the inputs and who asked, then puts the plan, masked, on the runner" \
   "1|tok-for-mozilla/fxa|api -X POST repos/mozilla/fxa/actions/workflows/release-stage.yml/dispatches -f ref=main -f inputs[train]=349 -f inputs[sha]=0c8976e40f93c55462a37854c9d4432a8917ab60 -f inputs[requested_by]=Bo -F return_run_details=true --jq .workflow_run_id // empty|put /workspace|### Release plan: v1.349.4|- Commit: x ghp_<masked>|0|done: the plan ran (success): https://github.com/mozilla/fxa/actions/runs/77. Read /workspace/.fxa-release-plan.md and show it." \
   "$(grep -c dispatches "$tmp/gh")|$(grep dispatches "$tmp/gh")|$(cat "$tmp/vm")|$(sed -n 2p "$tmp/.fxa-release-plan.md")|$(sed -n 3p "$tmp/.fxa-release-plan.md")|$(grep -c 'Run post' "$tmp/.fxa-release-plan.md")|$got"
+new; : > "$tmp/gh"; : > "$tmp/vm"
+got="$(gh() { PLAN_EXTRA='2026-11-19T20:00:01.4Z - Commit: `0c8976e40f93c55462a37854c9d4432a8917ab60` (main)
+2026-11-19T20:00:01.5Z - Flagged: #351 (no approval or a change request) #353 (CircleCI red) (flagged=351,353)
+' rgh "$@"; }; sleep() { :; }; _ask_one $k 0 Bo 'release train=349')"
+c="$(ls "$tmp/$k".confirm-* 2>/dev/null | head -1)"
+check "a plan that passed puts the real run on a card at once, with its commit and flagged PRs" \
+  "1|release train=349 sha=0c8976e40f93c55462a37854c9d4432a8917ab60 dry_run=false flagged=351,353|Bo|1" \
+  "$(ls "$tmp/$k".confirm-* 2>/dev/null | grep -c .)|$(jq -r .ask "$c")|$(jq -r .who "$c")|$(grep -c 'For the real run: waiting:' <<< "$got")"
 new; : > "$tmp/gh"; asks_role "$k" 1 Ana; words "release train 349 dry_run=false now"
 ( gh() { rgh "$@"; }; _ASKS_NO_JOB=1 asks_take "$k" '[{"type":"turn_end","asks":["release train=349 sha=0c8976e40f93c55462a37854c9d4432a8917ab60 dry_run=false"]}]'; session_asks "$k" )
 c="$(ls "$tmp/$k".confirm-* 2>/dev/null | head -1)"
