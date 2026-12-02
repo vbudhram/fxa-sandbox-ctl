@@ -101,18 +101,23 @@ _circleci_job() {
 }
 
 circleci_digests() {
-  local text="$1" nonce="$2" dest="${3:-}" t urls u wf jobs j body
-  # Pipeline links people paste, and the job and workflow links on a PR's checks.
-  local re='https://app\.circleci\.com/pipelines/github/mozilla/fxa/[0-9]+/workflows/[0-9a-f-]{36}(/jobs/[0-9]+)?|https://circleci\.com/gh/mozilla/fxa/[0-9]+|https://app\.circleci\.com/workflow/[0-9a-f-]{36}'
-  urls="$(grep -oE "$re" <<< "$text" | sort -u | head -2 || true)"
+  local text="$1" nonce="$2" dest="${3:-}" t urls u wf jobs j body repo own="${PIPE_REPO_SLUG:-mozilla/fxa}"
+  # Any CircleCI link people paste or a PR's checks give: old and new pipeline pages, job pages, workflow pages.
+  urls="$(grep -oE 'https://(app\.)?circleci\.com/[^][:space:]<>|"]+' <<< "$text" | sed 's/&amp;/\&/g' | sort -u | head -2 || true)"
   [ -n "$urls" ] || return 0
   t="$(circleci_token)"; [ -n "$t" ] || return 0
   for u in $urls; do
-    if [[ "$u" =~ /(jobs|fxa)/([0-9]+)$ ]]; then jobs="mozilla/fxa/${BASH_REMATCH[2]}"
-    else
+    jobs=""; repo=""
+    [[ "$u" =~ /(github|gh)/([A-Za-z0-9._-]+/[A-Za-z0-9._-]+)/ ]] && repo="${BASH_REMATCH[2]}"
+    # Only the jobs of mozilla/fxa or the team's repo: a link can name any project.
+    [ -z "$repo" ] || [ "$repo" = mozilla/fxa ] || [ "$repo" = "$own" ] || continue
+    if [ -n "$repo" ] && [[ "$u" =~ [?\&]buildNumber=([0-9]+) ]]; then jobs="${repo}/${BASH_REMATCH[1]}"
+    elif [ -n "$repo" ] && [[ "$u" =~ /jobs/([0-9]+) ]]; then jobs="${repo}/${BASH_REMATCH[1]}"
+    elif [[ "$u" =~ ^https://circleci\.com/gh/[^/]+/[^/]+/([0-9]+) ]]; then jobs="${repo}/${BASH_REMATCH[1]}"
+    elif [[ "$u" =~ (/workflows?/|workflowId=)([0-9a-f-]{36}) ]]; then
       # A workflow link can be any project's: keep only the jobs of mozilla/fxa or the team's repo.
-      wf="$(grep -oE '[0-9a-f-]{36}' <<< "$u" | head -1)"
-      jobs="$(_circleci_get "$t" "https://circleci.com/api/v2/workflow/${wf}/job" | jq -r --arg own "gh/${PIPE_REPO_SLUG:-mozilla/fxa}" \
+      wf="${BASH_REMATCH[2]}"
+      jobs="$(_circleci_get "$t" "https://circleci.com/api/v2/workflow/${wf}/job" | jq -r --arg own "gh/${own}" \
         '.items[] | select(.status == "failed" and (.project_slug == "gh/mozilla/fxa" or .project_slug == $own)) | "\(.project_slug | ltrimstr("gh/"))/\(.job_number)"' 2>/dev/null | head -2 || true)"
     fi
     body=""; for j in $jobs; do body+="$(_circleci_job "$t" "$j" "$dest")"$'\n'; done

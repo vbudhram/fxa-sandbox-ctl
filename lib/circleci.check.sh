@@ -72,4 +72,11 @@ out="$(PIPE_REPO_SLUG=mozilla/fxa-private circleci_digests "$new" n7)"
 check "the team's repo: the digest reads its own project, and not another project's job" "1|1|1|0" \
   "$(grep -c 'Job 13660: Lint (PR), failed' <<< "$out")|$(grep -c 'Duplicate key no-dupe-keys' <<< "$out")|$(grep -c 'fxa-auth-server:lint' <<< "$out")|$(grep -c 'Job 77' <<< "$out")"
 check "another team: the private project is not read" "" "$(PIPE_REPO_SLUG=mozilla/other circleci_digests "$new" n8)"
+
+# The pipeline page CircleCI links today, as Slack sends it (&amp;), with the job's number or only its workflow.
+det='<https://app.circleci.com/pipelines/gh/mozilla/fxa-private/1229/details?useNewPipelines=true&amp;workflowId=260009ee-1381-456b-9f7a-bc3140b27c3f&amp;job=2bceb29d-6a36-4d3b-8b35-f71f5ab6e850&amp;buildNumber=13660&amp;jobType=build#step-109-|app.circleci.com/pipelines/…>'
+check "a pipeline details link reads its job, by its number" "1|1" \
+  "$(PIPE_REPO_SLUG=mozilla/fxa-private circleci_digests "$det" n9 | grep -c 'Job 13660: Lint (PR), failed')|$(PIPE_REPO_SLUG=mozilla/fxa-private circleci_digests 'https://app.circleci.com/pipelines/gh/mozilla/fxa-private/1229/details?workflowId=260009ee-1381-456b-9f7a-bc3140b27c3f' n10 | grep -c 'Job 13660')"
+: > "$tmp/calls"
+check "a details link of another team's repo makes no call" "|0" "$(PIPE_REPO_SLUG=mozilla/other circleci_digests "$det" n11)|$(wc -l < "$tmp/calls" | tr -d ' ')"
 exit "$fail"
