@@ -97,7 +97,8 @@ _session_first_prompt() {
   passed, the host puts the real run on a card at once, with the plan's commit and its flagged PRs (no approval, or
   CI not green). Say that a team admin's tap on the card starts the tag, the build and the stage deploy, and name the
   flagged PRs with the reason for each. Do not write the real run yourself.${PIPE_SMOKE_WORKFLOW:+
-  After stage runs the tag, 'host: smoke tag=<tag>' starts ${PIPE_SMOKE_WORKFLOW} after a tap. Add environment=production to test the tag that production runs.}
+  After stage runs the tag, 'host: smoke tag=<tag>' starts ${PIPE_SMOKE_WORKFLOW} after a tap. Add environment=production to test the tag that production runs.
+  The host follows the run and sends you its result, with the CircleCI links and the failed tests: do not ask the engineer for them.}
   For a point release of named commits ('a point release for train 350 with X Y Z'), write
   'host: point train=<N> commits=<sha>,<sha>' in the order given, with 12-character SHAs. After a team admin's tap, the host
   cherry-picks each one with -x onto point/<next tag> from train-<N>, one signed commit each, and opens a
@@ -1041,6 +1042,8 @@ session_idle_sweep() {
     if _session_desktop_in_use "$key"; then session_set "$key" last_activity "$now"; continue; fi
     # So is a test or verify run the agent left in the background (run.sh --bg).
     if _session_job_running "$key"; then session_set "$key" last_activity "$now"; continue; fi
+    # So is a smoke run the host follows (session_smoke_watch); a mark older than 90 min is a dead watcher's.
+    if [ -n "$(find "$SESSION_DIR" -maxdepth 1 -name "${key}.watch-*" -mmin -90 2>/dev/null | head -1)" ]; then session_set "$key" last_activity "$now"; continue; fi
     # Notes the last turn did not update: one quiet turn writes them, and the next sweep pauses.
     if [ "$(jq -r '.notes_stale // ""' "$f")" = 1 ] && [ -z "$(jq -r '.handoff // ""' "$f")" ]; then
       if _session_lock "$key"; then

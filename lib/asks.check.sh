@@ -236,6 +236,19 @@ check "a workflow that changed before the tap refuses, and nothing is dispatched
 ( gh() { rgh "$@"; }; _ASKS_NO_JOB=1 asks_take "$k" '[{"type":"turn_end","asks":["smoke tag=v1.349.4"]}]'; session_asks "$k" )
 c="$(ls "$tmp/$k".confirm-* | head -1)"; n="${c##*confirm-}"; s="$(jq -r .sha "$c")"; : > "$tmp/gh"
 got="$(gh() { rgh "$@"; }; asks_confirm "$k" "$n" "$s" allow Cy 1)"
-check "an admin's tap on a smoke card dispatches the smoke workflow once, with no requested_by" "done: started https://github.com/mozilla/fxa/actions/runs/77|1|0" \
-  "$got|$(grep -c 'smoke-stage.yml/dispatches -f ref=main -f inputs\[tag\]=v1.349.4 -F' "$tmp/gh")|$(grep -c requested_by "$tmp/gh")"
+check "an admin's tap on a smoke card dispatches the smoke workflow once, with no requested_by, and the host follows it" \
+  "done: started https://github.com/mozilla/fxa/actions/runs/77. The host follows it and tells you its result.|1|0|1" \
+  "$got|$(grep -c 'smoke-stage.yml/dispatches -f ref=main -f inputs\[tag\]=v1.349.4 -F' "$tmp/gh")|$(grep -c requested_by "$tmp/gh")|$(ls "$tmp/$k".watch-77 | grep -c .)"
+
+# The watcher: the run's result and its CircleCI workflows, failed first, go in one host note.
+: > "$tmp/$k.queue"
+( gh() { case "$*" in *runs/77/jobs*) echo 5 ;; *runs/77*) echo "completed failure" ;;
+    *jobs/5/logs*) echo '2026-12-02T22:00:00Z Pipeline: https://app.circleci.com/pipelines/github/mozilla/fxa/1229' ;; esac; }
+  circleci_token() { echo ct; }
+  _circleci_get() { case "$2" in */pipeline/1229) echo '{"id":"p-1"}' ;;
+    */pipeline/p-1/workflow) echo '{"items":[{"name":"payments_smoke","status":"success","id":"w-ok"},{"name":"stage_smoke","status":"failed","id":"w-bad"}]}' ;; esac; }
+  sleep() { :; }; session_smoke_watch "$k" 77 )
+check "the watcher queues the result with the failed workflow first, as a host turn, and drops its mark" \
+  "1|- stage_smoke: failed https://app.circleci.com/pipelines/github/mozilla/fxa/1229/workflows/w-bad|0|host|0" \
+  "$(grep -c 'runs/77 ended: completed failure' "$tmp/$k.queue")|$(grep -m1 '^- ' "$tmp/$k.queue")|$(session_get "$k" q_admin)|$(session_get "$k" q_asker)|$(ls "$tmp/$k".watch-* 2>/dev/null | grep -c .)"
 exit $fail

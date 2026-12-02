@@ -349,6 +349,13 @@ _ask_release() {
     --jq '.workflow_run_id // empty' 2>/dev/null)" || { echo "failed: GitHub refused to start ${wf} on ${slug} (does the GitHub App have Actions: write?)."; return 1; }
   [ -n "$id" ] || { echo "done: started ${wf}, but GitHub gave no run ID: https://github.com/${slug}/actions/workflows/${wf}"; return 0; }
   url="https://github.com/${slug}/actions/runs/${id}"
+  if [ "$action" = smoke ]; then
+    # The host follows the run, and the agent hears its result with the CircleCI failures (session_smoke_watch).
+    touch "${SESSION_DIR}/${key}.watch-${id}"
+    [ -n "${_ASKS_NO_JOB:-}" ] || nohup "${SCRIPT_DIR:-.}/fxa-sandbox-ctl" --backend gce session smoke-watch "$key" "$id" \
+      >> "${SESSION_DIR}/${key}.asks.log" 2>&1 < /dev/null &
+    echo "done: started ${url}. The host follows it and tells you its result."; return 0
+  fi
   _ask_release_dry "$line" || { echo "done: started ${url}"; return 0; }
   for i in $(seq 30); do
     st="$(gh api "repos/${slug}/actions/runs/${id}" --jq '"\(.status) \(.conclusion)"' 2>/dev/null || true)"
@@ -690,4 +697,34 @@ _hw_run() {
     url="$tgt"
   fi
   jq -nc --arg u "$url" --arg o "$op" '{ok: true, url: $u, op: $o}'
+}
+
+# session_smoke_watch <key> <run id>   Wait for a smoke run on the team's repo (up to 75 min), then queue one host note
+# with its result and its CircleCI workflow links: the turn that sends it adds the failed tests (circleci_digests).
+session_smoke_watch() {
+  local key="$1" id="$2" slug="${PIPE_REPO_SLUG:-mozilla/fxa}" w="${SESSION_DIR}/${1}.watch-${2}" st="" i="" log="" num="" pid="" wfs="" t="" links=""
+  [[ "$id" =~ ^[0-9]+$ ]] || return 1
+  local GH_TOKEN=""; export GH_TOKEN
+  for i in $(seq 150); do
+    # An App token lasts an hour: a new one each poll.
+    GH_TOKEN="$(github_app_token 2>/dev/null)" || GH_TOKEN=""
+    st="$(gh api "repos/${slug}/actions/runs/${id}" --jq '"\(.status) \(.conclusion)"' 2>/dev/null || true)"
+    [ "${st%% *}" = completed ] && break
+    sleep 30
+  done
+  # The workflow prints "Pipeline: https://app.circleci.com/pipelines/github/<repo>/<n>" in its log.
+  log="$(gh api "repos/${slug}/actions/runs/${id}/jobs" --jq '.jobs[0].id // empty' 2>/dev/null | head -1)"
+  [ -z "$log" ] || num="$(gh api "repos/${slug}/actions/jobs/${log}/logs" 2>/dev/null | grep -oE "app\.circleci\.com/pipelines/github/${slug}/[0-9]+" | head -1 | sed 's#.*/##')"
+  t="$(circleci_token)"
+  if [ -n "${num:-}" ] && [ -n "$t" ]; then
+    pid="$(_circleci_get "$t" "https://circleci.com/api/v2/project/gh/${slug}/pipeline/${num}" | jq -r '.id // empty' 2>/dev/null || true)"
+    [ -z "$pid" ] || wfs="$(_circleci_get "$t" "https://circleci.com/api/v2/pipeline/${pid}/workflow" \
+      | jq -r --arg u "https://app.circleci.com/pipelines/github/${slug}/${num}/workflows/" \
+        '.items | sort_by(.status == "success") | .[] | "- \(.name): \(.status) \($u)\(.id)"' 2>/dev/null || true)"
+  fi
+  links="${wfs:-"- CircleCI: ${num:+https://app.circleci.com/pipelines/github/${slug}/${num}}${num:-no pipeline found}"}"
+  asks_role "$key" 0 host queued
+  printf '(Host: the smoke run https://github.com/%s/actions/runs/%s ended: %s. Its CircleCI workflows, failed first:\n%s\nTell the engineer the result: for a failure, each failed test and its link.)\n\n' \
+    "$slug" "$id" "${st:-unknown, after 75 minutes}" "$links" >> "${SESSION_DIR}/${key}.queue"
+  rm -f "$w"
 }
