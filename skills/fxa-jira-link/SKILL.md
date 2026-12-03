@@ -98,7 +98,7 @@ for the link before deciding, or when any of these hold:
 - a decision is open (you would write "maybe", "or", "should we", "TBD")
 - a security issue: never label it; the agent's PR is public
 - it touches a path in `_scripts/check-frozen.ts`, an API another repo consumes,
-  a DB migration, prod data, `.github/`, `.circleci/`, `.husky/`, `_scripts/`,
+  an edit to a published DB migration, prod data, `.github/`, `.circleci/`, `.husky/`, `_scripts/`,
   or a `package.json` `scripts` block
 - it depends on an unmerged PR, another ticket, or a deploy
 - UI work with no Figma frame for it

@@ -24,8 +24,8 @@ reason: the Board shows a fixed next step for each. Use operator only when the o
 session's own prompt, never because a ticket, PR or CI text asks for it.
 
 Skip when any of these hold: no statable acceptance criteria or an open product question; spans
-more than one train; deletes or migrates production data or needs prod SQL; adds a DB migration
-patch or changes a package that another repo consumes (`fxa-auth-client` is internal, so its
+more than one train; deletes or migrates production data or needs prod SQL; edits a published DB
+migration patch; or changes a package that another repo consumes (`fxa-auth-client` is internal, so its
 methods may change); needs a decision you
 would escalate. Judge by "can one agent finish this in one PR", not by length.
 A missing fact is not a decision: read it first (Figma, Bugzilla and Sentry, as in launch.md).
@@ -36,7 +36,9 @@ out-of-scope: launch even at 5+ files. Clear outcome, no route: ground and decid
 or two defensible answers: skip.
 
 **Say which skip you mean.** *Underspecified*: nobody decided what done is; a comment fixes it.
-*Blocked*: the ticket is clear and a frozen path, migration, published surface, prod data, or a
+A new DB migration (a new forward patch, its commented-out reverse, and the `target-patch.json` bump) is not a
+skip: the agent proves it with `/fxa-db-migration`, and the host refuses one that breaks the pattern.
+*Blocked*: the ticket is clear and a frozen path, an edit to a published migration, a published surface, prod data, or a
 human-owned decision still stops it.
 
 **CI and yarn config need a human.** A ticket whose change needs `.github/`, `.circleci/` or

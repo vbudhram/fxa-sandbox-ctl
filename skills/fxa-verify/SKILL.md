@@ -117,6 +117,8 @@ row is `CI`: all the related specs come near the whole suite. Full logs are in
   the suite waits 63 s and fails on `ER_NO_SUCH_TABLE`. Do not run two
   integration suites at once. To see why an integration setup failed, rerun
   with `REMOTE_TEST_LOGS=true` (and `MAIL_HELPER_LOGS=true`).
+- A new patch under `packages/db-migrations`: also run `/fxa-db-migration`, which
+  proves the forward patch, the reverse and the forward again on the VM's MySQL.
 - fxa-auth-server one test: `yarn test <spec> -t "<name>" --verbose`; `yarn
   test` forwards paths and flags, `nx test-unit` does not.
 - fxa-auth-server unit tests fail in `config/index.spec.ts` when

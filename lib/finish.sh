@@ -769,6 +769,7 @@ _finish_push_and_pr() {
   fi
   _finish_tooling_guard "$worktree" || { _finish_prfix_why guard:tooling; return 1; }
   _finish_check_frozen "$worktree" || { _finish_prfix_why guard:frozen; return 1; }
+  _finish_check_migrations "$worktree" || { _finish_prfix_why guard:migration; return 1; }
   local commit_body
   commit_body="$(_finish_commit_body "$(jq -r '.commit_body // empty' "$done_file")" "$pr_body" | _finish_soft_keys "$own_key")"
   # The Risk section for the reviewer, before the PII guard, so the agent's notes in it are checked too. A fix run sets no body.
@@ -1502,6 +1503,19 @@ _finish_check_frozen() {
     return 1
   fi
   rm -rf "$(dirname "$tmp")"
+}
+
+# _finish_check_migrations <worktree>
+#   A new DB migration follows the repo's pattern, and no published patch changes (skills/fxa-db-migration/check.sh,
+#   the host's copy). Silent when the change has no migration. GIT_DIR points it at the slot's admin dir, as above.
+_finish_check_migrations() {
+  local wt="$1" adm out
+  [ -d "${wt}/packages/db-migrations/databases" ] || return 0
+  adm="$(worktree_git_ok "$wt")" || return 1
+  out="$(GIT_DIR="$adm" GIT_WORK_TREE="$wt" bash "${SANDBOX_ROOT}/skills/fxa-db-migration/check.sh" "$wt" "origin/${FXA_WORKTREE_BASE:-main}" 2>&1)" && return 0
+  printf '%s\n' "$out" >&2
+  echo "ERROR: the DB migration breaks the rules above. Fix it, run /fxa-db-migration, then finish again." >&2
+  return 1
 }
 
 # finish_notify <message> [pr_url]

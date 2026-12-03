@@ -1,6 +1,7 @@
 # The sandbox skills (skills/ in this repo) that only work on FxA code. A runner gets them
 # when its profile has an mozilla/fxa row.
 fxa-verify
+fxa-db-migration
 fxa-stack
 fxa-functional-local
 fxa-storybook-capture

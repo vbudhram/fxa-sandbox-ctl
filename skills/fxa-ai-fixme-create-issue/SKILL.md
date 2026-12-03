@@ -73,8 +73,10 @@ CI logs) without asking. The request to file a ticket approves them.
    - a path listed in `_scripts/check-frozen.ts` on origin/main
    - an API that another repo consumes, such as exported `fxa-shared` code. `fxa-auth-client` is
      internal to this repo, so its methods may change
-   - a new DB migration: a forward patch plus its rollback. Never allow an edit to a published
-     migration file, even with sign-off; `CLAUDE.md` forbids it
+   - an edit to a published migration file: never allow it, even with sign-off; `CLAUDE.md` forbids it.
+     A new migration needs no sign-off. Name the database, the change, and whether production has rows
+     it touches; the agent writes the forward patch and its commented-out reverse, and proves both
+     with `/fxa-db-migration`
    - prod data or prod SQL
    - `.github/`, `.circleci/`, `.husky/`, `_scripts/`, or a `package.json` `scripts` block
    - a dependency on an unmerged PR, another ticket, or a prod deploy
