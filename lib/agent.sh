@@ -120,20 +120,22 @@ _run_model() {
   return 0
 }
 
-# _vm_settings_json <host-settings-file>   The runner's Claude settings: an
+# _vm_settings_json <host-settings-file> [<run limit, seconds>]   The runner's Claude settings: an
 # allowlist of the host's keys (its file holds API keys and hooks, which do not
 # belong on a bypassPermissions VM), the concise style no human reads past, and
 # the blocklisted skills denied. A missing host file gives the defaults.
 _vm_settings_json() {
   local deny; deny="$(_vm_skill_blocklist | jq -R '"Skill(\(.))"' | jq -sc .)"
-  { cat "$1" 2>/dev/null || echo '{}'; } | jq -c --argjson deny "$deny" '{model, permissions, statusLine, theme}
+  local clock="${2:-0}"   # the clock note, only for a runner with a run limit
+  { cat "$1" 2>/dev/null || echo '{}'; } | jq -c --argjson deny "$deny" --arg clock "$clock" '{model, permissions, statusLine, theme}
     | with_entries(select(.value != null)) | . + {outputStyle: "concise"}
     | .permissions.deny = ((.permissions.deny // []) + $deny)
     | {type: "command", command: "command -v fxa-mem >/dev/null && fxa-mem hook; exit 0", timeout: 5} as $mem
     | {matcher: "*", hooks: [{type: "command", command: "bash /home/agent/.claude/hooks/fxa-steer.sh", timeout: 5}]} as $steer
     | .hooks = {PreToolUse: [{matcher: "Bash", hooks: [{type: "command", command: "bash /home/agent/.claude/hooks/fxa-bash-guard.sh"}]},
         {matcher: "Edit|Write|MultiEdit|Bash", hooks: [$mem]}], PostToolUseFailure: [{matcher: "Bash", hooks: [$mem]}, $steer],
-        PostToolUse: [{matcher: "Bash", hooks: [$mem]}, $steer]}'
+        PostToolUse: ([{matcher: "Bash", hooks: [$mem]}, $steer] + (if $clock == "0" then [] else
+          [{matcher: "*", hooks: [{type: "command", command: "bash /home/agent/.claude/hooks/fxa-clock.sh \($clock)", timeout: 5}]}] end))}'
 }
 
 # ── Helpers ────────────────────────────────────────────────────
@@ -876,8 +878,10 @@ _setup_claude_config() {
   " 2>/dev/null || true
 
   # base64 avoids quoting issues. This copy replaces the image's file (_vm_settings_json).
-  local settings_b64
-  settings_b64="$(_vm_settings_json "${claude_home}/settings.json" 2>/dev/null | base64 | tr -d '\n')"
+  # GCE deletes an instance after FXA_GCE_MAX_RUN_SECONDS. A Firecracker slot has no such limit, and its uptime is the snapshot's.
+  local settings_b64 run_limit=0
+  [ "${FXA_VM_BACKEND:-tart}" = gce ] && ! { declare -F _fc_owns >/dev/null && _fc_owns "$name"; } && run_limit="${FXA_GCE_MAX_RUN_SECONDS:-0}"
+  settings_b64="$(_vm_settings_json "${claude_home}/settings.json" "$run_limit" 2>/dev/null | base64 | tr -d '\n')"
   # Fail closed: the unfiltered file can hold API keys and hooks.
   [ -n "$settings_b64" ] || { echo "  WARN: could not filter settings.json; the VM gets none." >&2; settings_b64="$(printf '{}' | base64)"; }
   vm_exec "$name" sudo bash -c "
@@ -928,7 +932,7 @@ _setup_claude_config() {
       [ -n "${PIPE_PROFILE:-}" ] && [ -d "${SANDBOX_ROOT}/profiles/${PIPE_PROFILE}/skills" ] \
         && COPYFILE_DISABLE=1 tar -rf "$config_tar" -C "${SANDBOX_ROOT}/profiles/${PIPE_PROFILE}" skills 2>/dev/null
       # The runner's own hooks (hooks/ in this repo), which its settings.json names.
-      COPYFILE_DISABLE=1 tar -rf "$config_tar" -C "$SANDBOX_ROOT" hooks/fxa-bash-guard.sh hooks/fxa-steer.sh 2>/dev/null
+      COPYFILE_DISABLE=1 tar -rf "$config_tar" -C "$SANDBOX_ROOT" hooks/fxa-bash-guard.sh hooks/fxa-steer.sh hooks/fxa-clock.sh 2>/dev/null
       local ssh_key="${LOG_DIR}/ssh/${name}/id_ed25519"
       local ip
       ip="$(vm_ip "$name")"

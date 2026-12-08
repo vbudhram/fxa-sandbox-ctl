@@ -20,7 +20,8 @@ Chat sessions do not have it; do not report that it is missing.
     `/workspace` is a symlink to a clone in the image, `/home/agent/fxa`,
     pinned to the commit the host chose. `node_modules` is native Linux.
     Google deletes the instance after its run limit (90 minutes for a
-    pipeline run, 4 hours for a Slack session).
+    pipeline run, 4 hours for a Slack session). A host note shows the time
+    used and the time left each 15 minutes.
   - **Tart** (a local VM on the operator's Mac): `/workspace` is the host's
     pool slot, shared into the VM. `node_modules` is bind-mounted from a local
     copy.

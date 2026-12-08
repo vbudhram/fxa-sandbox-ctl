@@ -152,7 +152,7 @@ $1 ${now}"
 #   speaks for the new run. Moved, not deleted: a run with no transcript archive has its only log here.
 worktree_archive_run_files() {
   local f d="${LOG_DIR}/scratch/$(basename "$1")-$(date +%s)" moved=""
-  for f in .fxa-auto-blocked.txt .fxa-auto-done.json.held .fxa-verify-runs.jsonl .fxa-verify-verdict.txt \
+  for f in .fxa-auto-blocked.txt .fxa-problems.txt .fxa-auto-done.json.held .fxa-verify-runs.jsonl .fxa-verify-verdict.txt \
     .fxa-auto-claude.jsonl .fxa-auto-session.jsonl .fxa-auto-claude.log; do
     [ -e "$1/$f" ] || [ -L "$1/$f" ] || continue
     mkdir -p "$d" && mv -f "$1/$f" "$d/" && moved="${moved} ${f}"

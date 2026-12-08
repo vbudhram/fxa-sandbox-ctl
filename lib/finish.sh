@@ -540,11 +540,15 @@ finish_push_and_pr() {
 }
 
 # _finish_env_gaps <worktree> <key>   Each ENV line of the verify verdict (a tool the runner should
-# have and could not run) is an error for the operator: the run ships with that row skipped.
+# have and could not run) is an error for the operator: the run ships with that row skipped. So is each line
+# of the agent's own report, .fxa-problems.txt (runner text: plain characters, 5 lines at most).
 _finish_env_gaps() {
   local l
   { grep '^ENV ' "${1}/.fxa-verify-verdict.txt" 2>/dev/null || true; } | sort -u | while IFS= read -r l; do
     errors_record pipeline env_gap "$2" "verify" "the runner lacks a tool: $(sed 's/^ENV *//' <<< "$l")" "" 2>/dev/null || true
+  done
+  { head -5 "${1}/.fxa-problems.txt" 2>/dev/null || true; } | tr -cd 'A-Za-z0-9 ._:/,\n-' | tr -s ' ' | sort -u | while IFS= read -r l; do
+    [ -z "${l// /}" ] || errors_record pipeline agent_problem "$2" "agent" "the agent reports: $(cut -c1-200 <<< "$l")" "" 2>/dev/null || true
   done
 }
 
