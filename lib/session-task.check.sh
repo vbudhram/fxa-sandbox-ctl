@@ -143,6 +143,12 @@ session_set agent-thr1 handoff done
 jq '.last_activity = 0' "$tmp/agent-thr1.json" > "$tmp/x" && mv "$tmp/x" "$tmp/agent-thr1.json"
 _session_sh() { return 1; }
 check "with no run left it pauses" "paused agent-thr1" "$(session_idle_sweep 2>/dev/null | grep -v '^stopped ')"
+# A background subagent the last turn left running holds the pause off for 60 min; after that, it pauses.
+bg_sweep() { session_set agent-thr1 state active handoff done bg_open 1 turn_ended_at "$1"
+  jq '.last_activity = 0' "$tmp/agent-thr1.json" > "$tmp/x" && mv "$tmp/x" "$tmp/agent-thr1.json"
+  session_idle_sweep 2>/dev/null | grep -v '^stopped ' || true; }
+check "an open background subagent keeps it up; one from over 60 min ago does not" "|active|paused agent-thr1" \
+  "$(bg_sweep "$(date +%s)")|$(session_get agent-thr1 state)|$(bg_sweep 1)"
 
 # The cap: two requests at once with one slot left start one session, not two. A slow cap read
 # holds both between the count and the record, where the race was.

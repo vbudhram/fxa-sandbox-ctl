@@ -298,6 +298,22 @@ check "a needs-input end with changes and no question becomes ready and untested
   "$(ev_end 1 $'I changed the image. Run `curl localhost:8000/x?y` to check it.\nstatus: needs-input')"
 check "with a question it stays needs-input; with no changed file too" "needs-input|false||needs-input|false|" \
   "$(ev_end 1 $'Which tag do you want?\nstatus: needs-input')|$(ev_end 0 $'I looked. Run it yourself.\nstatus: needs-input')"
+
+# A background subagent with no completion notice: the runner's count, then the turn end says so.
+printf '%s\n' '{"type":"user","message":{"content":[{"type":"tool_result","content":[{"type":"text","text":"Async agent launched successfully.\nagentId: a1b2c3 (internal ID)"}]}]}}' \
+  '{"type":"user","message":{"content":[{"type":"tool_result","content":[{"type":"text","text":"Async agent launched successfully.\nagentId: d4e5f6 (internal ID)"}]}]}}' > "$tmp/tr.jsonl"
+bgn() { bash -c "$_SESSION_BG_OPEN \"\$1\"" _ "$tmp/tr.jsonl"; }
+n1="$(bgn)"
+printf '%s\n' '{"type":"user","message":{"content":"<task-notification>\n<task-id>a1b2c3</task-id>\n<status>completed</status>"}}' >> "$tmp/tr.jsonl"
+n2="$(bgn)"
+printf '%s\n' '{"type":"user","message":{"content":"<task-notification>\n<task-id>d4e5f6</task-id>\n<status>killed</status>"}}' >> "$tmp/tr.jsonl"
+check "two launched, then one notice, then both: 2, 1, 0" "2|1|0" "$n1|$n2|$(bgn)"
+bg_end() { reset 0; RUNNING=0; RUNNER='{"type":"result","result":"Waiting on the sweep.\nstatus: ready"}
+'; BG="$1" cmd_events agent-t2 --since 0 | jq -r '.events[] | select(.type == "turn_end") | .bg // "none"'; }
+_session_end_facts() { printf '\t0\t%s\n' "$BG"; }
+check "an open subagent puts bg on the turn end and in the record; none, and neither" "1|1|none|0|none|" \
+  "$(bg_end 1)|$(session_get agent-t2 bg_open)|$(bg_end 0)|$(session_get agent-t2 bg_open)|$(bg_end '')|$(session_get agent-t2 bg_open)"
+_session_end_facts() { printf '\t%s\n' "${CHANGES:-}"; }
 check "a Jira draft turn with changed files is not marked untested" "needs-input|false|" \
   "$(ev_end 1 $'I drafted the ticket.\njira-draft: ready\nstatus: needs-input')"
 reset 0; CHANGES=0; RUNNING=0

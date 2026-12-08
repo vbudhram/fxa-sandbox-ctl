@@ -1044,6 +1044,8 @@ session_idle_sweep() {
     if _session_job_running "$key"; then session_set "$key" last_activity "$now"; continue; fi
     # So is a smoke run the host follows (session_smoke_watch); a mark older than 90 min is a dead watcher's.
     if [ -n "$(find "$SESSION_DIR" -maxdepth 1 -name "${key}.watch-*" -mmin -90 2>/dev/null | head -1)" ]; then session_set "$key" last_activity "$now"; continue; fi
+    # So is a background subagent the last turn left running: the agent goes on when it reports (60 min at most).
+    if [ "$(jq -r '.bg_open // "0"' "$f")" != 0 ] && [ $(( now - $(jq -r '.turn_ended_at // 0 | tonumber? // 0 | floor' "$f") )) -lt 3600 ]; then session_set "$key" last_activity "$now"; continue; fi
     # Notes the last turn did not update: one quiet turn writes them, and the next sweep pauses.
     if [ "$(jq -r '.notes_stale // ""' "$f")" = 1 ] && [ -z "$(jq -r '.handoff // ""' "$f")" ]; then
       if _session_lock "$key"; then
@@ -1542,6 +1544,12 @@ _session_count_base() {
 # A team stack: "name=count" for each repo that /workspace links to, run on the runner.
 _SESSION_TREES_COUNT='for d in /workspace/*; do [ -L "$d" ] && [ -d "$d/.git" ] || continue; printf "%s=%s " "${d##*/}" "$(cd "$d" && '"$_SESSION_COUNT"' | tr -dc 0-9)"; done'
 
+# Background subagents with no completion notice yet, from the transcript in $1 (claude -p writes its result
+# while one runs, then goes on when it reports). The stream may not carry the notice; the transcript does.
+_SESSION_BG_OPEN='awk '\''/Async agent launched/ { s = $0; while (match(s, /agentId: [a-z0-9]+/)) { L[substr(s, RSTART + 9, RLENGTH - 9)] = 1; s = substr(s, RSTART + RLENGTH) } }
+/<task-notification>/ { s = $0; while (match(s, /<task-id>[a-z0-9]+<\/task-id>/)) { D[substr(s, RSTART + 9, RLENGTH - 19)] = 1; s = substr(s, RSTART + RLENGTH) } }
+END { n = 0; for (k in L) if (!(k in D)) n++; print n }'\'''
+
 # _session_changes <key>   How many files the runner has changed, not counting
 # the .fxa-* scratch files, ai/ and artifacts/, which never ship. Empty when the
 # runner did not answer.
@@ -1961,9 +1969,11 @@ session_review_ack() {
 }
 
 # _session_end_facts <key>   What a turn's end needs, in one ssh: the cost so
-# far as {cost, tokens}, a tab, then the changed-file count (as _session_changes).
+# far as {cost, tokens}, a tab, the changed-file count (as _session_changes), a tab,
+# then the background subagents still running (empty when unknown).
 _session_end_facts() {
-  local t n cost b at; t="$(mktemp)"
+  local t n cost b at sid bg; t="$(mktemp)"
+  sid="$(session_get "$1" claude_session_id)"; _session_valid_sid "$sid" || sid=""
   # A thread's current target counts in its own worktree (lib/targets.sh).
   at="$(session_get "$1" target_path)"; at="${at:-/workspace}"
   # Only this runner's verify runs and stack starts: a resume brings back the earlier runner's files.
@@ -1974,6 +1984,7 @@ _session_end_facts() {
     printf "@@trees %s\n" "$('"$_SESSION_TREES_COUNT"')"
     printf "@@notes %s\n" "$(head -c 20000 /workspace/.fxa-thread-notes.md 2>/dev/null | base64 -w0)"
     printf "@@fixed %s\n" "$(grep -o "\"outcome\": *\"fixed\"" /workspace/.fxa-review-outcomes.json 2>/dev/null | wc -l)"
+    f="$(ls -t /home/agent/.claude/projects/*/'"${sid:-none}"'.jsonl 2>/dev/null | head -1)"; [ -n "$f" ] && printf "@@bg %s\n" "$('"$_SESSION_BG_OPEN"' "$f")"
     printf "@@res %s %s %s\n" "$(cut -d" " -f1 /proc/loadavg)" "$(free -m | awk "/^Mem:/ {print \$3}")" "$(df --output=pcent /workspace 2>/dev/null | tail -1 | tr -dc 0-9)"
     printf "@@vr %s\n" "$(jq -rs "map(select(.at >= '"$b"')) | [length, (map(select(.mode == \"full\")) | length), (map(.secs) | add // 0), (map(select(.fail > 0)) | length)] | @tsv" /workspace/.fxa-verify-runs.jsonl 2>/dev/null)"
     printf "@@st %s\n" "$(jq -rs "map(select(.at >= '"$b"')) | [length, (map(.secs) | add // 0), (map(select(.ok | not)) | length)] | @tsv" /workspace/.fxa-stack-times.jsonl 2>/dev/null)"' > "$t" 2>/dev/null || true
@@ -1987,14 +1998,15 @@ _session_end_facts() {
   grep '^@@notes ' "$t" | tail -1 | cut -c9- | openssl base64 -d -A > "${t}.n" 2>/dev/null || true
   _thread_save_notes "$1" "${t}.n"; rm -f "${t}.n"
   session_set "$1" round_fixed "$(sed -n 's/^@@fixed *\([0-9]*\)$/\1/p' "$t" | tail -1)"
+  bg="$(sed -n 's/^@@bg *\([0-9]*\)$/\1/p' "$t" | tail -1)"
   _session_res_peaks "$1" "$(sed -n 's/^@@res \([0-9.]* [0-9]* [0-9]*\)$/\1/p' "$t" | tail -1)"
   _session_work_times "$1" "$(grep '^@@vr ' "$t" | tail -1 | cut -c6-)" "$(grep '^@@st ' "$t" | tail -1 | cut -c6-)"
-  grep -v '^@@changes \|^@@trees \|^@@notes \|^@@fixed \|^@@res \|^@@vr \|^@@st ' "$t" > "${t}.j" || true
+  grep -v '^@@changes \|^@@trees \|^@@notes \|^@@fixed \|^@@bg \|^@@res \|^@@vr \|^@@st ' "$t" > "${t}.j" || true
   cost="$(_snapshot_agent_json "${t}.j" "$(date +%s)" 2>/dev/null \
     | jq -c 'select(.cost_so_far != null) | {cost: .cost_so_far, tokens: (.tokens | [.in, .out, .cache_read, .cache_write] | map(. // 0) | add)}' 2>/dev/null || true)"
   cost="$(_session_proxy_cost "$1" "$cost")"
   rm -f "$t" "${t}.j"
-  printf '%s\t%s\n' "$cost" "$n"
+  printf '%s\t%s\t%s\n' "$cost" "$n" "$bg"
 }
 
 # _session_res_peaks <key> "<load1> <mem_mb> <disk_pct>"   The highest load, memory

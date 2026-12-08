@@ -3182,8 +3182,14 @@ cmd_events() {
         [ "$state" = active ] && [ "$lines" -gt 0 ] && [ "$since" -ge "${thc:-0}" ] && jq -e 'any(.type == "turn_end" and (.asks // [] | length > 0))' <<< "$events" >/dev/null \
           && events="$(targets_events "$key" "$events")"
         if jq -e 'any(.type == "turn_end" or .type == "question")' <<< "$events" >/dev/null; then
-          local facts tcost nchg; facts="$(_session_end_facts "$key")"
+          local facts tcost nchg nbg=""; facts="$(_session_end_facts "$key")"
           tcost="${facts%%$'\t'*}"; nchg="${facts#*$'\t'}"
+          case "$nchg" in *$'\t'*) nbg="${nchg#*$'\t'}"; nchg="${nchg%%$'\t'*}" ;; esac
+          # bg: a background subagent still runs, so this result is not the agent's last word (a routine waits for it).
+          if [[ "$nbg" =~ ^[0-9]+$ ]]; then
+            session_set "$key" bg_open "$nbg"
+            [ "$nbg" -gt 0 ] && events="$(jq --argjson n "$nbg" 'map(if .type == "turn_end" then .bg = $n else . end)' <<< "$events")"
+          fi
           [ -n "$tcost" ] && events="$(jq --argjson c "$tcost" 'map(if .type == "turn_end" or .type == "question" then .cost = $c.cost | .tokens = $c.tokens else . end)' <<< "$events")"
           # needs-input with changed files and no question (code spans aside) is a finished change the runner could not check: show its ship buttons.
           # A Jira draft turn waits for the bot to file, not for a check.
