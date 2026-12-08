@@ -141,6 +141,12 @@ check "the host note's turn end leaves the card" "1" "$(_asks_cards $k | grep -c
 ev="$(asks_card_events $k)"; asks_role "$k" 0 Bo; asks_cards_expire "$k" '[{"type":"turn_end"}]'
 check "a person's next turn end expires it, and a tap then is a Deny" "0|expired" \
   "$(_asks_cards $k | grep -c .)|$(asks_confirm $k "$(jq -r '.[0].nonce' <<< "$ev")" "$(jq -r '.[0].sha' <<< "$ev")" allow Ana 1 | cut -d: -f1)"
+# A queued person's turn that started before the card showed leaves it; a turn that started after expires it.
+_ASKS_NO_JOB=1 asks_take "$k" '[{"type":"turn_end","asks":["ready"]}]'; session_asks "$k"
+asks_role "$k" 0 Bo; session_set "$k" turn_started "$(( $(date +%s) - 60 ))"; asks_cards_expire "$k" '[{"type":"turn_end"}]'
+n1="$(_asks_cards $k | grep -c .)"
+session_set "$k" turn_started "$(( $(date +%s) + 1 ))"; asks_cards_expire "$k" '[{"type":"turn_end"}]'
+check "a card newer than the ended turn stays; the next turn end expires it" "1|0" "$n1|$(_asks_cards $k | grep -c . || true)"
 
 # Egress stays the team record's: a session cannot open a host.
 check "egress is not a host action" "1" "$(_ask_one $k 1 Ana 'egress crates.io' | grep -c 'is not a host action')"
