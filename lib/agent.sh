@@ -473,10 +473,13 @@ _profile_guide_trees() {
 # _gce_pin_runner_tree <name> <slot>
 #   Fetch the slot's HEAD by sha into the runner and check it out on the branch.
 #   GitHub serves any reachable sha, so this works before the branch is pushed.
+# _fetch <args>   A git fetch that GitHub or the network can drop: 3 tries, 90 s each. A fetch is safe to repeat.
+_PIN_FETCH_SH='_fetch() { local i; for i in 1 2 3; do timeout 90 git fetch --quiet "$@" && return 0; [ "$i" = 3 ] || sleep 10; done; return 1; }'
+
 # The last 3 release trains and their v1.N.* tags, fetched while the read token is on the runner: the agent cannot fetch
 # them later, and a point release needs to see what a train already has. Runs in the tree, as the agent.
 _PIN_TRAINS_SH='t="$(git ls-remote --heads origin "train-*" | sed -n "s#.*refs/heads/train-\([0-9][0-9]*\)\$#\1#p" | sort -n | tail -3)"
-[ -z "$t" ] || git fetch --quiet --no-tags origin $(for n in $t; do echo "+refs/heads/train-$n:refs/remotes/origin/train-$n" "+refs/tags/v1.$n.*:refs/tags/v1.$n.*"; done) \
+[ -z "$t" ] || _fetch --no-tags origin $(for n in $t; do echo "+refs/heads/train-$n:refs/remotes/origin/train-$n" "+refs/tags/v1.$n.*:refs/tags/v1.$n.*"; done) \
   || echo "WARN: could not fetch the release trains" >&2'
 
 _gce_pin_runner_tree() {
@@ -546,9 +549,10 @@ _gce_pin_runner_tree() {
   [ -z "${PIPE_RELEASE_WORKFLOW:-}" ] || [ "$slug" != "${PIPE_REPO_SLUG:-}" ] || [ "${FXA_PIN_HIDE:-}" = 1 ] || trains="
     ${_PIN_TRAINS_SH}"
   for try in 1 2 3; do
-  pick="export ${_RUNNER_GIT_ENV:-}; cd ${at} && old=\$(git rev-parse HEAD) && ${seturl}{ git cat-file -e ${sha}^{commit} 2>/dev/null || git fetch --quiet origin ${sha}; } && git checkout --quiet -B ${qbranch} ${sha}
+  pick="export ${_RUNNER_GIT_ENV:-}; ${_PIN_FETCH_SH}
+    cd ${at} && old=\$(git rev-parse HEAD) && ${seturl}{ git cat-file -e ${sha}^{commit} 2>/dev/null || _fetch origin ${sha} || exit 7; } && git checkout --quiet -B ${qbranch} ${sha}
     if [ -n '${base_sha}' ]; then
-      { git cat-file -e ${base_sha}^{commit} 2>/dev/null || git fetch --quiet origin ${base_sha}; } && git update-ref refs/remotes/origin/${base} ${base_sha}
+      { git cat-file -e ${base_sha}^{commit} 2>/dev/null || _fetch origin ${base_sha}; } && git update-ref refs/remotes/origin/${base} ${base_sha}
       # The prompts and diffs name origin/main; a repo on another base (master) gets it as an alias.
       [ '${base}' = main ] || git rev-parse -q --verify refs/remotes/origin/main >/dev/null || git update-ref refs/remotes/origin/main ${base_sha}
     fi${trains}
@@ -565,7 +569,7 @@ _gce_pin_runner_tree() {
 ${pick}
 __FXA_PICK__
 )
-old=\$(sudo -u agent bash -c \"\$pick\") || exit 1
+old=\$(sudo -u agent bash -c \"\$pick\") || { echo @@fetch-failed; exit 1; }
 ${node_fn}
 v=\$(cat ${at}/.nvmrc 2>/dev/null); [ -z \"\$v\" ] || node_release \"\$v\" || echo 'WARN: could not install the Node in .nvmrc' >&2
 rest=\$(cat <<'__FXA_REST__'
@@ -581,6 +585,11 @@ sudo -u agent bash -c \"old=\$old; \$rest\"" 2> >(grep -v 'unable to resolve' >&
   done
   if [ -z "$got" ]; then
     echo "ERROR: could not reach the runner to pin it: ssh through IAP failed 3 times." >&2
+    return 1
+  fi
+  # GitHub did not answer the runner's fetch, 3 times: a network failure, so a new try can work.
+  if [ "$got" = @@fetch-failed ]; then
+    echo "ERROR: the runner could not fetch ${sha:0:10} from GitHub: the network did not answer, 3 times. Nothing started; try again." >&2
     return 1
   fi
   if [ "$got" != "$sha" ]; then

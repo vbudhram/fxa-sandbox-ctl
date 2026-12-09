@@ -9,6 +9,7 @@ tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
 here="$(cd "$(dirname "$0")" && pwd)"
 cd "$tmp"
 eval "$(sed -n '/^_gce_pin_runner_tree() {/,/^}/p' "$here/agent.sh")"
+eval "$(sed -n "/^_PIN_FETCH_SH='/p" "$here/agent.sh")"
 # A clone at the image's commit, with .nvmrc 24, and the pinned commit, with .nvmrc 26.
 g() { git -c user.name=t -c user.email=t@example.com "$@"; }
 r="$tmp/ws"; git init -q "$r"; echo v24.22.1 > "$r/.nvmrc"; g -C "$r" add .nvmrc; g -C "$r" commit -qm one

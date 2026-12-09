@@ -10,6 +10,7 @@ here="$(cd "$(dirname "$0")" && pwd)"
 # Out of the repo: a mounted checkout reads as dubious ownership to git in the Linux test run.
 cd "$tmp"
 eval "$(sed -n '/^_gce_pin_runner_tree() {/,/^}/p' "$here/agent.sh")"
+eval "$(sed -n "/^_PIN_FETCH_SH='/p" "$here/agent.sh")"
 # The runner: the pin's one command goes to a file, and the runner answers with the pinned sha.
 vm_exec() { shift; case "$1" in test) return 0 ;; esac; printf '%s\n' "$*" >> "$tmp/pin.cmd"; echo "$FXA_PIN_SHA"; }
 LOG_DIR="$tmp"; SANDBOX_ROOT="$here/.."; S=1111111111111111111111111111111111111111 B=2222222222222222222222222222222222222222
@@ -62,12 +63,22 @@ for n in 9 10 11 12; do git -C "$rel" branch "train-$n"; g -C "$rel" tag -a -m t
 git -C "$rel" tag v2.0.0; git clone -q "$rel" "$tmp/rel-runner" 2>/dev/null
 git -C "$tmp/rel-runner" tag -l | xargs git -C "$tmp/rel-runner" tag -d >/dev/null
 git -C "$tmp/rel-runner" for-each-ref --format='delete %(refname)' 'refs/remotes/origin/train-*' | git -C "$tmp/rel-runner" update-ref --stdin
-( cd "$tmp/rel-runner" && eval "$_PIN_TRAINS_SH" )
+( cd "$tmp/rel-runner" && _fetch() { git fetch --quiet "$@"; } && eval "$_PIN_TRAINS_SH" )
 check "the pin's train fetch takes the 3 newest trains by number and their tags only" "train-10 train-11 train-12|v1.10.0 v1.11.0 v1.12.0" \
   "$(git -C "$tmp/rel-runner" for-each-ref --format='%(refname:lstrip=3)' 'refs/remotes/origin/train-*' | sort -t- -k2 -n | paste -sd' ' -)|$(git -C "$tmp/rel-runner" tag -l | sort -t. -k2 -n | paste -sd' ' -)"
 pin main; check "a team with a release workflow fetches its trains in the pin" "1" "$(PIPE_RELEASE_WORKFLOW=r.yml pin main; grep -c 'refs/heads/train-\$n:refs/remotes/origin/train-\$n' "$tmp/pin.cmd")"
 check "an eval, or a team with no release workflow, does not" "0|0" \
   "$(PIPE_RELEASE_WORKFLOW=r.yml FXA_PIN_HIDE=1 pin main; grep -c 'refs/heads/train-' "$tmp/pin.cmd")|$(pin main; grep -c 'refs/heads/train-' "$tmp/pin.cmd")"
+
+# A fetch that the network drops is tried 3 times, and a pin that still cannot fetch says so, not "refusing".
+( cd "$tmp/rel-runner" && n=0; timeout() { shift; echo x >> "$tmp/tries"; [ "$(grep -c . "$tmp/tries")" -ge 3 ] && command "$@"; }; sleep() { :; }
+  : > "$tmp/tries"; eval "$_PIN_FETCH_SH"; _fetch origin && echo fetched > "$tmp/fetched" )
+check "the pin's fetch is tried again when the network drops it" "3|fetched" "$(grep -c . "$tmp/tries")|$(cat "$tmp/fetched" 2>/dev/null)"
+pinfail() { vm_exec() { shift; [ "$1" = test ] && return 0; echo @@fetch-failed; }; FXA_WORKTREE_BASE=main FXA_PIN_SHA="$S" FXA_PIN_BRANCH=agent-x _gce_pin_runner_tree r1 "$tmp"; }
+got="$( (pinfail) 2>&1 >/dev/null)"
+check "a pin whose fetch failed says GitHub did not answer, and that a new try can work" "1|0" \
+  "$(grep -c 'could not fetch .* from GitHub: the network did not answer, 3 times. Nothing started; try again.' <<< "$got")|$(grep -c 'Refusing to launch' <<< "$got")"
+check "the pin's commit fetch stops the pin when it fails" "1" "$(grep -c '_fetch origin [0-9a-f]* || exit 7' "$tmp/pin.cmd")"
 
 # The libs content imports, from the Nx graph: transitive, with no npm packages and no content itself.
 pin main; mkdir -p "$tmp/w/packages/fxa-content-server" "$tmp/bin"

@@ -373,7 +373,15 @@ _ask_release() {
     [ -n "${_ASKS_NO_JOB:-}" ] || _ask_bg "${SCRIPT_DIR:-.}/fxa-sandbox-ctl" --backend gce session smoke-watch "$key" "$id" "$(_ask_release_get "$line" tag)"
     echo "done: started ${url}. Give the engineer this link to watch it. The host sends the CircleCI link when the tests start, and the result when they end."; return 0
   fi
-  _ask_release_dry "$line" || { echo "done: started ${url}"; return 0; }
+  if ! _ask_release_dry "$line"; then
+    # A real run started by a tap: the host follows it to the smoke tests. The chain follows its own run.
+    if [ -z "${_ASKS_CHAIN:-}" ] && [ -z "${_ASKS_NO_JOB:-}" ]; then
+      touch "${SESSION_DIR}/${key}.watch-${id}"
+      _ask_bg "${SCRIPT_DIR:-.}/fxa-sandbox-ctl" --backend gce session release-watch "$key" "$id" "$(_ask_release_get "$line" train)" "$(_ask_release_get "$line" sha)" "$who"
+      echo "done: started ${url}. The host follows it: the build link, the result${PIPE_SMOKE_WORKFLOW:+, then the smoke tests}. Do not write a smoke line for it."; return 0
+    fi
+    echo "done: started ${url}"; return 0
+  fi
   for i in $(seq 30); do
     st="$(gh api "repos/${slug}/actions/runs/${id}" --jq '"\(.status) \(.conclusion)"' 2>/dev/null || true)"
     [ "${st%% *}" = completed ] && break
@@ -908,29 +916,41 @@ session_release_chain() {
     else _chain_note "$key" "the dry run ${p_url} ended ${p_st}, so the host stopped. Read /workspace/.fxa-release-plan.md and show the reason."; fi
     return 0
   fi
-  out="$(_ask_run _ask_release "$key" "release train=${train} sha=${sha} dry_run=false" "$who")"
+  out="$(_ASKS_CHAIN=1 _ask_run _ask_release "$key" "release train=${train} sha=${sha} dry_run=false" "$who")"
   id="$(grep -oE 'actions/runs/[0-9]+' <<< "$out" | head -1 | sed 's#.*/##' || true)"
   jq -nc --arg k "$key" --arg w "$who" --arg a "release train=${train} sha=${sha} dry_run=false" --arg o "$out" \
     '{at: now, key: $k, asked_by: $w, tapped_by: "release chain", admin: true, ask: $a, result: $o}' >> "${SESSION_DIR}/${key}.host-actions.jsonl"
   [ -n "$id" ] || { rm -f "$w"; _chain_note "$key" "the dry run ${p_url} passed, but the real run did not start: ${out}"; return 0; }
   _chain_note "$key" "the dry run ${p_url} planned ${sha:0:12} with no flagged PR. The host started the real run for ${who}: https://github.com/${slug}/actions/runs/${id}. It tags, builds and deploys to stage."
+  rm -f "$w"; trap - EXIT
+  touch "${SESSION_DIR}/${key}.watch-${id}"
+  session_release_watch "$key" "$id" "$train" "$sha" "$who"
+}
+
+# session_release_watch <key> <run id> <N> <sha> <who>   Follow a real release run: the CircleCI build link of its tag
+# while it runs, then its result, then the smoke tests of the tag. For the chain, and for a real-run card's tap.
+session_release_watch() {
+  local key="$1" id="$2" train="$3" sha="$4" who="${5:-someone}" slug="${PIPE_REPO_SLUG:-mozilla/fxa}" w="${SESSION_DIR}/${1}.watch-${2}"
+  local i st="" tag="" out="" build=""
+  [[ "$id" =~ ^[0-9]+$ && "$train" =~ ^([1-9][0-9]{0,4})?$ && "$sha" =~ ^([0-9a-f]{40})?$ ]] || { rm -f "$w"; return 1; }
+  trap "[ ! -e '${w}' ] || { rm -f '${w}'; _chain_note '${key}' 'the host stopped following the release run https://github.com/${slug}/actions/runs/${id} before it ended.'; }" EXIT
+  local GH_TOKEN=""; export GH_TOKEN
   # The tag, the build and the stage wait take about 30 minutes: 2 hours at most.
-  local build=""
   for i in $(seq 120); do
     touch "$w"; GH_TOKEN="$(github_app_token 2>/dev/null)" || GH_TOKEN=""
     st="$(gh api "repos/${slug}/actions/runs/${id}" --jq '"\(.status) \(.conclusion)"' 2>/dev/null || true)"
     [ "${st%% *}" = completed ] && break
     # The tag starts a CircleCI build of the commit: say its link once, while it runs.
-    if [ -z "$build" ]; then
+    if [ -z "$build" ] && [ -n "$sha" ]; then
       build="$(_circleci_pipeline "$slug" ".trigger.type == \"webhook\" and .vcs.revision == \"${sha}\" and .vcs.tag != null")"
       [ -z "$build" ] || _chain_note "$key" "the tag is pushed, and CircleCI builds it. Watch it at https://app.circleci.com/pipelines/github/${slug}/${build}, and the release run at https://github.com/${slug}/actions/runs/${id}."
     fi
     sleep 60
   done
   [ "$st" = "completed success" ] || { rm -f "$w"; _chain_note "$key" "the real run https://github.com/${slug}/actions/runs/${id} ended ${st:-unknown, after 2 hours}, so the host stopped before the smoke tests."; return 0; }
-  tag="$(_ask_point_tag "$train" "$sha")"
+  [ -z "$train" ] || [ -z "$sha" ] || tag="$(_ask_point_tag "$train" "$sha")"
   if [ -z "${PIPE_SMOKE_WORKFLOW:-}" ] || [ -z "$tag" ]; then
-    rm -f "$w"; _chain_note "$key" "the real run https://github.com/${slug}/actions/runs/${id} passed: ${tag:-the tag} is on stage.${PIPE_SMOKE_WORKFLOW:+ The host found no tag on ${sha:0:12}, so it did not start the smoke tests.}"; return 0
+    rm -f "$w"; _chain_note "$key" "the real run https://github.com/${slug}/actions/runs/${id} passed: ${tag:-the new tag} is on stage.${PIPE_SMOKE_WORKFLOW:+ The host could not tell the tag, so it did not start the smoke tests: ask for them with the tag.}"; return 0
   fi
   out="$(_ask_run _ask_release "$key" "smoke tag=${tag}" "$who")"
   rm -f "$w"

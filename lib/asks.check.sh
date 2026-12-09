@@ -327,6 +327,16 @@ t0="$(date +%s)"; got="$( (set -euo pipefail; SCRIPT_DIR="$tmp/sd" asks_take "$k
 check "the asks job start returns while the job runs" "back|1" "$got|$([ $((t1 - t0)) -lt 2 ] && echo 1 || echo "$((t1 - t0))s")"
 rm -f "$tmp/$k".asks.jsonl
 
+# A real run from a tapped card is followed to the smoke tests, like the chain's own run.
+new; rm -f "$tmp/chain"; mkdir -p "$tmp/sd2"
+printf '#!/bin/sh\necho "$*" > "%s/chain"\n' "$tmp" > "$tmp/sd2/fxa-sandbox-ctl"; chmod +x "$tmp/sd2/fxa-sandbox-ctl"
+got="$(gh() { rgh "$@"; }; SCRIPT_DIR="$tmp/sd2" _ask_release "$k" "release train=349 sha=${S} dry_run=false" Ana)"
+for i in 1 2 3 4 5 6 7 8 9 10; do [ -s "$tmp/chain" ] && break; sleep 0.2; done
+check "a tapped real run starts the host's watcher, which follows it to the smoke tests" \
+  "--backend gce session release-watch ${k} 77 349 ${S} Ana|1|1" \
+  "$(cat "$tmp/chain" 2>/dev/null)|$(ls "$tmp/$k.watch-77" | grep -c .)|$(grep -c 'Do not write a smoke line for it' <<< "$got")"
+rm -f "$tmp/$k.watch-77"
+
 # A smoke run that stopped before CircleCI started: no link in its log, and the watcher still sends the result.
 new; : > "$tmp/$k.queue"; touch "$tmp/$k.watch-77"
 ( set -euo pipefail; gh() { case "$*" in *runs/77/jobs*) echo 5 ;; *runs/77*) echo "completed failure" ;; *jobs/5/logs*) echo '##[error]stage runs v1.351.3, not v1.351.1' ;; esac; }
