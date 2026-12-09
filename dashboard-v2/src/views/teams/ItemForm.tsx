@@ -3,12 +3,12 @@ import { useEffect, useRef, type ReactNode } from 'react';
 import type { J } from '../../model/base';
 import { Tag } from '../../ui';
 import { GOAL_MAX, list0, teamApply, teamCap, teamPatch, teamRetest, textSize } from './lib';
-import { Said } from './parts';
+import { Info, Said } from './parts';
 import { checkRepos, closeForm, editForm, type Form, personLabel, saveForm, searchPeople, useTs } from './state';
 
-const Field = ({ k, label, hint, children }: { k: string; label: ReactNode; hint?: ReactNode; children: ReactNode }) => (
+const Field = ({ k, label, hint, info, children }: { k: string; label: ReactNode; hint?: ReactNode; info?: ReactNode; children: ReactNode }) => (
   <div className="field">
-    <label htmlFor={`tf-${k}`}>{label}</label>
+    <span className="tlab"><label htmlFor={`tf-${k}`}>{label}</label>{info && <Info>{info}</Info>}</span>
     {children}
     {hint && <p className="hint">{hint}</p>}
   </div>
@@ -148,21 +148,44 @@ export function ItemForm({ t, rec, f }: { t: J; rec: J; f: Form }) {
         <>
           <div className="fields2">
             <Field k="project" label="Jira project"><input id="tf-project" className="input mono" value={d.project} placeholder="RELAY" onChange={set('project')} /></Field>
-            <Field k="launches_per_day" label={<>Launches a day, empty for the default {opt(`· ${O.caps?.launches_per_day != null ? `at most ${O.caps.launches_per_day}` : 'optional'}`)}</>}>
-              <input id="tf-launches_per_day" className="input" type="number" min={0} value={d.launches_per_day} onChange={set('launches_per_day')} />
-            </Field>
           </div>
+          <label><input type="checkbox" checked={d.queue} onChange={check('queue')} /> Take ai-fixme tickets from the queue</label>
+          <span className="tlab">
+            <label><input type="checkbox" checked={d.secret} disabled={!d.queue} onChange={check('secret')} /> Take only secret tickets</label>
+            <Info>Only tickets with a security level, or a security or hackerone label. Needs private work repos. Turns off "Anyone the bot allows" and clears the Jira keys. One team per project.</Info>
+          </span>
+        </>
+      );
+      break;
+    case 'runs':
+      body = (
+        <div className="fields2">
+          <Field k="launches_per_day" label={<>Launches a day {opt(`· ${O.caps?.launches_per_day != null ? `at most ${O.caps.launches_per_day}` : 'empty for 20'}`)}</>}>
+            <input id="tf-launches_per_day" placeholder="20" className="input" type="number" min={0} value={d.launches_per_day} onChange={set('launches_per_day')} />
+          </Field>
+          <Field k="run_minutes" label={<>Time for one run {opt('· 30 to 240 minutes')}</>} info="Google deletes the runner at this time. A run that needs more time ends as blocked. A longer run costs more.">
+            <input id="tf-run_minutes" placeholder="90" className="input" type="number" min={30} max={240} value={d.run_minutes} onChange={set('run_minutes')} />
+          </Field>
+          <Field k="stall_minutes" label={<>Stalled after {opt('· 10 to 60 minutes')}</>} info="A run that writes no file and makes no commit for this long is stalled. The pipeline stops it and frees its runner.">
+            <input id="tf-stall_minutes" placeholder="20" className="input" type="number" min={10} max={60} value={d.stall_minutes} onChange={set('stall_minutes')} />
+          </Field>
+        </div>
+      );
+      break;
+    case 'merge':
+      body = (
+        <>
           <div className="fields2">
+            <Field k="done_status" label={<>Status after the merge {opt('· empty for Done')}</>}><input id="tf-done_status" className="input" value={d.done_status} placeholder="Done" onChange={set('done_status')} /></Field>
             <Field k="board" label={<>Board for merged tickets {opt('· optional')}</>}><input id="tf-board" className="input mono" inputMode="numeric" value={d.board} placeholder="225" onChange={set('board')} /></Field>
-            <Field k="sprint" label={<>Sprint name starts with {opt('· needs a board')}</>} hint="A merged ticket goes into the board's active sprint with this name. Letters, digits, spaces and ._:/()-, with an optional ^ first.">
+            <Field k="sprint" label={<>Sprint name starts with {opt('· needs a board')}</>} info="A merged ticket goes into the board's active sprint with this name. Letters, digits, spaces and ._:/()-, with an optional ^ first.">
               <input id="tf-sprint" className="input mono" value={d.sprint} placeholder="^Team Sprint " onChange={set('sprint')} />
             </Field>
           </div>
-          <label><input type="checkbox" checked={d.queue} onChange={check('queue')} /> Take ai-fixme tickets from the queue</label>
-          <label><input type="checkbox" checked={d.secret} disabled={!d.queue} onChange={check('secret')} /> Take only secret tickets (a security level, or a security or hackerone label)</label>
-          {d.queue && d.secret && <p className="hint">Needs private work repos. Turns off "Anyone the bot allows" and clears the Jira keys. One team per project.</p>}
-          <label><input type="checkbox" checked={d.usage} disabled={!d.queue} onChange={check('usage')} /> Show agent time, tokens and cost in the merged comment</label>
-          <p className="hint">Turn this off when the team's Jira comments sync to a public place.</p>
+          <span className="tlab">
+            <label><input type="checkbox" checked={d.usage} onChange={check('usage')} /> Show agent time, tokens and cost in the merged comment</label>
+            <Info>Turn this off when the team's Jira comments sync to a public place.</Info>
+          </span>
         </>
       );
       break;
@@ -333,22 +356,30 @@ export function ItemForm({ t, rec, f }: { t: J; rec: J; f: Form }) {
           {t.profile === 'fxa' ? <p className="hint">FxA always asks fxa-devs.</p> : (
             <Field k="reviewers" label={<>Reviewers {opt('· comma separated, optional')}</>}><input id="tf-reviewers" className="input mono" value={d.reviewers} onChange={set('reviewers')} /></Field>
           )}
-          <Field k="review_rounds" label={<>Automatic review rounds {opt('· 0 to 5')}</>} hint="The rounds the bot runs by itself on a PR for Copilot, CodeRabbit and CI. After that it asks. Empty: 2.">
+          <Field k="review_rounds" label={<>Automatic review rounds, for Copilot, CodeRabbit and CI {opt('· 0 to 5')}</>}>
             <input id="tf-review_rounds" placeholder="2" className="input" type="number" min={0} max={5} value={d.review_rounds} onChange={set('review_rounds')} />
           </Field>
-          <Field k="admin_review_rounds" label={<>Review rounds for a team admin {opt('· 0 to 20')}</>} hint="A round that acts on a team admin's comment counts here, not above. Empty: 10.">
+          <Field k="admin_review_rounds" label={<>Review rounds for a team admin {opt('· 0 to 20')}</>} info="A round that acts on a team admin's comment counts here, not in the automatic rounds.">
             <input id="tf-admin_review_rounds" placeholder="10" className="input" type="number" min={0} max={20} value={d.admin_review_rounds} onChange={set('admin_review_rounds')} />
           </Field>
-          <Field k="review_quiet_minutes" label={<>Wait for a reviewer {opt('· 0 to 120 minutes')}</>} hint="No round starts until the PR has had no human comment for this long. Empty: 15.">
+          <Field k="review_quiet_minutes" label={<>Wait for a reviewer {opt('· 0 to 120 minutes')}</>} info="No round starts until the PR has had no human comment for this long.">
             <input id="tf-review_quiet_minutes" placeholder="15" className="input" type="number" min={0} max={120} value={d.review_quiet_minutes} onChange={set('review_quiet_minutes')} />
           </Field>
-          <Field k="labels" label={<>Extra labels {opt('· comma separated, optional')}</>} hint="Every PR also gets auto, the label the pipeline finds its PRs by. coderabbit asks CodeRabbit for a review.">
+          <Field k="labels" label={<>Extra labels, beside auto {opt('· comma separated, optional')}</>}>
             <input id="tf-labels" className="input mono" value={d.labels} placeholder="coderabbit" onChange={set('labels')} />
           </Field>
           <p className="hint">Who can open a PR from Slack: tick Can open PRs in the People section. Nobody ticked: anyone who can steer the session. Team admins always can.</p>
-          <Field k="infra" label={<>CI failures that are the repo's fault {opt('· comma separated, at most 5')}</>} hint="Each rule is check=log text. A failed check whose log has the text does not count against the PR.">
+          <span className="tlab">
+            <label><input type="checkbox" checked={d.squash} onChange={check('squash')} /> Keep the PR as one commit after a rebase on main</label>
+            <Info>When a PR conflicts with main, the agent fixes the conflict. On: the PR becomes one commit on the new main. Off: the PR gets a "Merge main into" commit. A PR with a person's commits always gets the merge commit.</Info>
+          </span>
+          <Field k="infra" label={<>CI failures that are the repo's fault {opt('· comma separated, at most 5')}</>} info="Each rule is check=log text. A failed check whose log has the text does not count against the PR.">
             <input id="tf-infra" className="input mono" value={d.infra} placeholder="extract=Bad credentials" onChange={set('infra')} />
           </Field>
+          <span className="tlab">
+            <label><input type="checkbox" checked={d.rerun} onChange={check('rerun')} /> Run a check again when it fails for an outside reason</label>
+            <Info>A red CI job whose log shows an outside fault, such as a network error, runs one more time before a fix round starts.</Info>
+          </span>
         </>
       );
       break;

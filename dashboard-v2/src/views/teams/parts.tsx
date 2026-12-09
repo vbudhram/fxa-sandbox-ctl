@@ -1,8 +1,22 @@
 // The small Teams parts that more than one page shows: the budget, test and problem cells, and the test tag.
 import { usd } from '../../format';
 import type { J } from '../../model/base';
+import type { ReactNode } from 'react';
 import { Meter, Tag } from '../../ui';
+import { Popover, PopoverContent, PopoverTrigger } from '../../ui/popover';
 import { budgetOf, teamProblem, teamTestState } from './lib';
+
+// What an option does, behind a small button, so a form stays short. A click opens it: a hover does not work on a phone.
+export const Info = ({ children }: { children: ReactNode }) => (
+  <Popover>
+    <PopoverTrigger asChild>
+      <button type="button" className="tinfo" aria-label="What this does">
+        <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round"><circle cx="8" cy="8" r="6.5" /><path d="M8 7.2v4M8 4.8v.2" /></svg>
+      </button>
+    </PopoverTrigger>
+    <PopoverContent align="start">{children}</PopoverContent>
+  </Popover>
+);
 
 export function BudgetCell({ t }: { t: J }) {
   const b = budgetOf(t);

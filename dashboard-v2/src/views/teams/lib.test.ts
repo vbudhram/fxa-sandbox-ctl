@@ -22,6 +22,9 @@ test('an item form replaces its own keys only, and a key with no input survives'
   expect(save('caps', (d) => { d.usd_per_day = ''; d.runners = '3'; }).caps).toEqual({ launches_per_day: 40, runners: 3 });
   expect(save('jira', (d) => { d.launches_per_day = ''; }).jira).toEqual({ project: 'EX', queue: true, board: '7' });
   expect(save('jira', (d) => { d.secret = true; }).access).toMatchObject({ open: false, jira_prefixes: [] });
+  // The Jira pipeline groups: each form keeps the other groups' keys of jira and caps.
+  expect(save('runs', (d) => { d.run_minutes = '120'; d.stall_minutes = ''; }).caps).toMatchObject({ launches_per_day: 40, run_minutes: 120 });
+  expect(save('merge', (d) => { d.done_status = ' Closed '; d.usage = false; }).jira).toEqual({ project: 'EX', queue: true, board: '7', done_status: 'Closed', usage: false });
   // The access form no longer lists people: Can start in People does; the stored list survives a save.
   expect(save('access', (d) => { d.uid = 'UEXAMPLE2'; }).access.users).toEqual(['UEXAMPLE1']);
   expect(save('tools', (d) => { d.dflt = true; })).not.toHaveProperty('mcp');
@@ -38,6 +41,10 @@ test('the PR rules save the admin rounds and the quiet window, and an empty inpu
   };
   expect(pr((d) => { d.admin_review_rounds = '12'; d.review_quiet_minutes = '30'; })).toMatchObject({ review_rounds: 2, admin_review_rounds: 12, review_quiet_minutes: 30 });
   expect(pr((d) => { d.admin_review_rounds = ''; })).not.toHaveProperty('admin_review_rounds');
+  // The two switches: squash is a key only when on, the rerun only when off.
+  expect(pr((d) => { d.squash = true; d.rerun = false; })).toMatchObject({ squash_rebase: true, rerun_infra: false });
+  expect(pr(() => {})).not.toHaveProperty('squash_rebase');
+  expect(pr(() => {})).not.toHaveProperty('rerun_infra');
   expect(teamItemDraft('pr', r)).toMatchObject({ admin_review_rounds: 10, review_quiet_minutes: '' });
 });
 

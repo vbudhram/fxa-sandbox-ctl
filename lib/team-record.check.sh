@@ -292,6 +292,10 @@ check "the board, the sprint, the infra rules and the runner cap reach the loade
   "$(f4 "$ok4" | awk -F'\t' '/^PIPE_JIRA_BOARD|^PIPE_JIRA_SPRINT_MATCH|^PIPE_INFRA_CHECKS|^PIPE_MAX_LAUNCHES_GCE/{print $2}' | paste -sd'|' -)"
 check "pr.rerun_infra: false turns the rerun off, true or no key leaves it on, a string is refused" "0|||1" \
   "$(f4 ', "pr": { "rerun_infra": false }' | sed -n 's/^PIPE_RERUN_INFRA\t//p')|$(f4 ', "pr": { "rerun_infra": true }' | grep -c '^PIPE_RERUN_INFRA' | grep -v '^0$')|$(f4 '' | grep -c '^PIPE_RERUN_INFRA' | grep -v '^0$')|$(f4 ', "pr": { "rerun_infra": "no" }' | grep -c 'pr.rerun_infra')"
+check "pr.squash_rebase: true turns the squash on, false or no key leaves it off, a string is refused" "1|||1" \
+  "$(f4 ', "pr": { "squash_rebase": true }' | sed -n 's/^PIPE_SQUASH_REBASE\t//p')|$(f4 ', "pr": { "squash_rebase": false }' | grep -c '^PIPE_SQUASH_REBASE' | grep -v '^0$')|$(f4 '' | grep -c '^PIPE_SQUASH_REBASE' | grep -v '^0$')|$(f4 ', "pr": { "squash_rebase": "yes" }' | grep -c 'pr.squash_rebase')"
+check "jira.done_status, caps.run_minutes and caps.stall_minutes reach the loader; values out of range are refused" "In Review|3600|30|3" \
+  "$(f4 ', "jira": { "project": "FFF", "done_status": "In Review" }, "caps": { "run_minutes": 60, "stall_minutes": 30 }' | awk -F'\t' '/^PIPE_JIRA_DONE_STATUS|^PIPE_RUN_SECONDS|^PIPE_STALL_MINUTES/{print $2}' | paste -sd'|' -)|$(f4 ', "jira": { "project": "FFF", "done_status": "x;y" }, "caps": { "run_minutes": 500, "stall_minutes": 1 }' | grep -c 'done_status\|run_minutes\|stall_minutes')"
 check "two infra rules join with a comma, as the CI reader splits them" "a=x,b c=y z" \
   "$(f4 ', "pr": { "infra_checks": ["a=x", "b c=y z"] }' | sed -n 's/^PIPE_INFRA_CHECKS\t//p')"
 r=""; for j in ', "jira": { "board": "x" }' ', "jira": { "sprint": "^FxA" }' ', "jira": { "board": "1", "sprint": "(a+)+" }' \

@@ -13,6 +13,6 @@
   "runner": {"backend": "gce"},
   "mcp": ["jira"],
   "jira": {"project": "FXA", "queue": true, "board": "225", "sprint": "^FxA Sprint "},
-  "pr": {"labels": ["coderabbit"], "infra_checks": ["extract=Bad credentials"]},
+  "pr": {"labels": ["coderabbit"], "infra_checks": ["extract=Bad credentials"], "squash_rebase": true},
   "caps": {"launches_per_day": 40, "runners": 8}
 }

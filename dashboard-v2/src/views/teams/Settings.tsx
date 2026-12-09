@@ -153,8 +153,8 @@ function Inputs({ t, rec, f, admin }: { t: J; rec: J; f: J; admin: boolean }) {
   return (
     <div className="stack sm">
       {row('access', 'Slack', slack[1], [slack[0], keys.length ? `A message with ${keys.map((k) => `${k}-123`).join(' or ')} picks this team` : ''], btn('access', 'Change'))}
-      {row('jira', 'Jira queue', jira[1], [jira[0], j.project ? `Jira login: ${rec.secrets?.jira ? login : 'the shared bot login'}` : '', j.queue && j.usage === false ? 'The merged comment shows no time, tokens or cost' : '',
-        j.board ? `A merged ticket goes into the active sprint of board ${j.board}${j.sprint ? ` whose name ${/^\^[\w ]+$/.test(j.sprint.trim()) ? `starts with ${j.sprint.trim().slice(1)}` : `matches ${j.sprint.trim()}`}` : ''}` : ''], btn('jira', j.project ? 'Change' : 'Set up'))}
+      {row('jira', 'Jira queue', jira[1], admin ? [jira[0], 'Its settings are in Jira pipeline, below'] : [jira[0], j.project ? `Jira login: ${rec.secrets?.jira ? login : 'the shared bot login'}` : '', j.queue && j.usage === false ? 'The merged comment shows no time, tokens or cost' : '',
+        j.board ? `A merged ticket goes into the active sprint of board ${j.board}${j.sprint ? ` whose name ${/^\^[\w ]+$/.test(j.sprint.trim()) ? `starts with ${j.sprint.trim().slice(1)}` : `matches ${j.sprint.trim()}`}` : ''}` : ''], null)}
       {rs && row('routines', 'Routines', on ? <Tag label="on" tone="ok" /> : <Tag label="off" />,
         [sched.length ? `${[on || !held ? `${on} on a schedule` : '', held ? `${held} paused` : ''].filter(Boolean).join(', ')}${nx < Infinity ? ` · next run ${stamp(nx)}` : ''}` : 'Turns on when you add a routine'], go)}
       {rs && row('depfix', 'Dependency PRs', depOn ? <Tag label="on" tone="ok" /> : <Tag label="off" />, [depOn ? (depL.length ? depL.join('; ') : `${depOn} on`) : 'Turns on from Routines'], <a className="lnk" href={`#teams/${p}/routines`} aria-label="Open Routines for dependency PRs">Open Routines</a>)}
@@ -261,7 +261,7 @@ function Setup({ t }: { t: J }) {
   const miss = rs.filter((r) => { const x = fr.get(String(r.slug).toLowerCase()); return r.role === 'work' && x && !x.write && x.why !== APP_FAIL; });
   const c = rec.caps ?? {}, sec = Object.entries(R.secrets ?? {}), goal = String(rec.prompts?.goal_md ?? '').trim();
   const egA: string[] = rec.egress?.approved ?? [], egAsk = (rec.egress?.requested ?? []).filter((h: string) => !egA.includes(h)).length;
-  const prs = rec.pr ?? {}, rounds = prs.review_rounds ?? 2;
+  const prs = rec.pr ?? {}, rounds = prs.review_rounds ?? 2, jr = rec.jira ?? {};
   return (
     <div className="stack lg">
       <Said ok={msg?.ok} msg={msg?.msg} />
@@ -308,12 +308,16 @@ function Setup({ t }: { t: J }) {
       </Card>
       <Card flat>
         <div className="stack sm">
-          <h3>Pull requests</h3>
-          {rowv('pr', 'PR rules', prs.open === false ? 'Diffs only' : (
+          <h3>Jira pipeline</h3>
+          <p className="hint">How the team's ai-fixme tickets become PRs. Each group has its own form.</p>
+          {rowv('jira', 'Queue', !jr.project ? 'Not set up' : !jr.queue ? `Off, project ${jr.project}` : `${jr.project} tickets with the ai-fixme label${jr.secret ? ', secret tickets only' : ''}`, jr.project ? 'Change' : 'Set up')}
+          {rowv('runs', 'Runs', `At most ${c.launches_per_day ?? 20} launches a day, ${c.run_minutes ?? 90} minutes for a run, stalled after ${c.stall_minutes ?? 20} minutes`, 'Change')}
+          {rowv('merge', 'After the merge', `Status ${jr.done_status ?? 'Done'}${jr.board ? `, into the active sprint of board ${jr.board}` : ''}, ${jr.usage === false ? 'no cost in the comment' : 'cost in the comment'}`, 'Change')}
+          {rowv('pr', 'Pull requests', prs.open === false ? 'Diffs only' : (
             <span className="tlines">
               <span>Draft PRs{fx ? ', reviewers fxa-devs (built in)' : (prs.reviewers ?? []).length ? `, reviewers ${prs.reviewers.join(', ')}` : ''}</span>
               <span>{plural(rounds, 'automatic review round')}, {plural(prs.admin_review_rounds ?? 10, 'round')} for team admins, waits {prs.review_quiet_minutes ?? 15} min for a reviewer</span>
-              <span>Labels {['auto', ...(prs.labels ?? [])].join(', ')}{(prs.infra_checks ?? []).length ? ` · ${plural(prs.infra_checks.length, 'CI infra rule')}` : ''}</span>
+              <span>Labels {['auto', ...(prs.labels ?? [])].join(', ')}{(prs.infra_checks ?? []).length ? ` · ${plural(prs.infra_checks.length, 'CI infra rule')}` : ''}{prs.squash_rebase ? ' · one commit after a rebase' : ''}</span>
             </span>), 'Change')}
         </div>
       </Card>

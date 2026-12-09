@@ -812,7 +812,7 @@ _finish_push_and_pr() {
     [ -z "${folded//[[:space:]]/}" ] || msg="$folded"
     # A fix run's commit lands on a public PR: a fixed host text, never the agent's title or body.
     [ -z "$fix" ] || msg="$(_finish_prfix_message "$fix" "$FXA_FINISH_PR")"
-    local first; first="$(_finish_merge_parent "$worktree" "$branch" "$merging")"
+    local first; first="$(_finish_merge_parent "$worktree" "$branch" "$merging" "$fix")"
     [ -z "$first" ] || msg="Merge ${base_ref#origin/} into ${branch}"
     new_sha="$(github_app_commit "$worktree" "$branch" "$merge_base" "$msg" $first)" || arc=$?
     if [ "$arc" != 0 ]; then
@@ -1167,10 +1167,13 @@ _finish_appends() {
   done; return 1
 }
 
-# _finish_merge_parent <worktree> <branch> <merging>
+# _finish_merge_parent <worktree> <branch> <merging> [<fix run>]
 #   A rebase round's first parent, the PR head: the App push is a merge commit, so no rewrite and no force-push.
 _finish_merge_parent() {
   [ -n "${3:-}" ] || return 0
+  # pr.squash_rebase: a PR with only the bot's commits becomes one commit on the base, with no merge commit.
+  if [ "${PIPE_SQUASH_REBASE:-0}" = 1 ] && [ -z "${4:-}${FXA_FINISH_PR:-}" ] && ! git -C "$1" log --no-merges --format=%an \
+    "refs/remotes/origin/${FXA_WORKTREE_BASE:-main}..refs/remotes/origin/$2" 2>/dev/null | grep -qvE '\[bot\]$'; then return 0; fi
   git -C "$1" rev-parse -q --verify "refs/remotes/origin/$2" 2>/dev/null || true
 }
 

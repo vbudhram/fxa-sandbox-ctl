@@ -187,11 +187,14 @@ export function teamItemDraft(item: string, rec: J): J {
     skills: () => ({ skills: [...(rec.skills ?? [])] }),
     boot: () => ({ script: rec.boot?.script ?? '' }),
     secrets: () => ({ jira: strip(rec.secrets?.jira), runtime: (rec.secrets?.runtime ?? []).map((r: J) => ({ what: strip(r.secret), path: r.path })) }),
-    jira: () => ({ project: j.project ?? '', queue: !!j.queue, secret: !!j.secret, usage: j.usage !== false, launches_per_day: c.launches_per_day ?? '', board: j.board ?? '', sprint: j.sprint ?? '' }),
+    jira: () => ({ project: j.project ?? '', queue: !!j.queue, secret: !!j.secret }),
+    runs: () => ({ launches_per_day: c.launches_per_day ?? '', run_minutes: c.run_minutes ?? '', stall_minutes: c.stall_minutes ?? '' }),
+    merge: () => ({ done_status: j.done_status ?? '', board: j.board ?? '', sprint: j.sprint ?? '', usage: j.usage !== false }),
     tools: () => ({ mcp: (rec.mcp ?? []).join(', '), dflt: !('mcp' in rec) }),
     caps: () => ({ usd_per_day: c.usd_per_day ?? '', usd_per_month: c.usd_per_month ?? '', runners: c.runners ?? '' }),
     pr: () => ({ open: p.open !== false, reviewers: (p.reviewers ?? []).join(', '), labels: (p.labels ?? []).join(', '),
-      infra: (p.infra_checks ?? []).join(', '), review_rounds: p.review_rounds ?? '', admin_review_rounds: p.admin_review_rounds ?? '', review_quiet_minutes: p.review_quiet_minutes ?? '' }),
+      infra: (p.infra_checks ?? []).join(', '), review_rounds: p.review_rounds ?? '', admin_review_rounds: p.admin_review_rounds ?? '', review_quiet_minutes: p.review_quiet_minutes ?? '',
+      squash: p.squash_rebase === true, rerun: p.rerun_infra !== false }),
   };
   return d[item]?.() ?? {};
 }
@@ -216,7 +219,7 @@ export function teamPatch(f: { item: string; d: J }, rec: J, team: string, opts?
   const drop = (o: J) => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined && v !== ''));
   const some = (o: J) => (Object.keys(o).length ? o : undefined), many = <T>(l: T[]) => (l.length ? l : undefined);
   const commas = (v: unknown) => [...new Set(String(v ?? '').split(',').map((x) => x.trim()).filter(Boolean))];
-  // The Jira and Budget forms share caps: each replaces only its own keys.
+  // The Runs and Budget forms share caps: each replaces only its own keys.
   const caps = (o: J) => some(drop({ ...(rec.caps ?? {}), ...o }));
   const pre = `fxa-team-${team}--`;
   switch (f.item) {
@@ -226,11 +229,13 @@ export function teamPatch(f: { item: string; d: J }, rec: J, team: string, opts?
       channels: d.open ? rec.access?.channels ?? [] : [...new Set([...d.chans, ...list(d.other)])], jira_prefixes: list(d.prefixes) } };
     case 'jira': {
       // From the record's jira, so a key with no input survives a save.
-      const j = drop({ ...(rec.jira ?? {}), project: d.project.trim(), queue: d.queue || undefined, secret: (d.queue && d.secret) || undefined, usage: d.usage ? undefined : false,
-        board: String(d.board ?? '').trim() || undefined, sprint: d.sprint || undefined });
+      const j = drop({ ...(rec.jira ?? {}), project: d.project.trim(), queue: d.queue || undefined, secret: (d.queue && d.secret) || undefined });
       // A secret team cannot be open or list Jira keys (lib/team_record.py), so the save clears both.
-      return { jira: some(j), caps: caps({ launches_per_day: num(d.launches_per_day) }), ...(j.secret ? { access: { ...(rec.access ?? {}), open: false, jira_prefixes: [] } } : {}) };
+      return { jira: some(j), ...(j.secret ? { access: { ...(rec.access ?? {}), open: false, jira_prefixes: [] } } : {}) };
     }
+    case 'runs': return { caps: caps({ launches_per_day: num(d.launches_per_day), run_minutes: num(d.run_minutes), stall_minutes: num(d.stall_minutes) }) };
+    case 'merge': return { jira: some(drop({ ...(rec.jira ?? {}), done_status: String(d.done_status ?? '').trim() || undefined, board: String(d.board ?? '').trim() || undefined,
+      sprint: d.sprint || undefined, usage: d.usage ? undefined : false })) };
     case 'tools': return { mcp: d.dflt ? undefined : list(d.mcp) };
     case 'caps': return { caps: caps({ usd_per_day: num(d.usd_per_day), usd_per_month: num(d.usd_per_month), runners: num(d.runners) }) };
     case 'name': return { label: d.label.trim() || undefined };
@@ -249,7 +254,8 @@ export function teamPatch(f: { item: string; d: J }, rec: J, team: string, opts?
     case 'pr': return { pr: drop({ ...(rec.pr ?? {}), open: d.open, reviewers: many(list(d.reviewers)),
       // A label can hold a space and a rule has no comma, so both split on commas only.
       labels: many(commas(d.labels)), infra_checks: many(commas(d.infra)), review_rounds: num(d.review_rounds),
-      admin_review_rounds: num(d.admin_review_rounds), review_quiet_minutes: num(d.review_quiet_minutes) }) };
+      admin_review_rounds: num(d.admin_review_rounds), review_quiet_minutes: num(d.review_quiet_minutes),
+      squash_rebase: d.squash || undefined, rerun_infra: d.rerun ? undefined : false }) };
   }
   return {};
 }

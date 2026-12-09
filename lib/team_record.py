@@ -260,7 +260,10 @@ def check(rec, name=None):
             bad.append(f"egress host {h} can take data out with no account, so it is refused")
     strs(rec.get("mcp", []), "mcp", CONNECTOR, 10)
 
-    jira = obj(rec.get("jira", {}), "jira", {"project", "queue", "secret", "usage", "board", "sprint"})
+    jira = obj(rec.get("jira", {}), "jira", {"project", "queue", "secret", "usage", "board", "sprint", "done_status"})
+    # jira.done_status: the status a merged ticket gets, for a project whose workflow has no "Done".
+    if "done_status" in jira and (not isinstance(jira["done_status"], str) or not re.fullmatch(r"[A-Za-z][A-Za-z0-9 ]{0,30}", jira["done_status"])):
+        bad.append("jira.done_status must be a Jira status name: 1 to 31 letters, digits or spaces")
     if "project" in jira and not PROJECT.fullmatch(str(jira["project"])):
         bad.append("jira.project must be a Jira project key")
     # jira.board and jira.sprint: a merged ticket goes into the board's active sprint whose name matches.
@@ -289,7 +292,10 @@ def check(rec, name=None):
             bad.append("a team that takes secret tickets cannot list access.jira_prefixes: a Slack tag of a key starts the public team's session")
 
     pr = obj(rec.get("pr", {}), "pr", {"open", "reviewers", "users", "labels", "infra_checks", "review_rounds", "rerun_infra",
-                                        "admin_review_rounds", "review_quiet_minutes"})
+                                        "admin_review_rounds", "review_quiet_minutes", "squash_rebase"})
+    # pr.squash_rebase: true makes a rebase round push one commit on the base, not a "Merge main into" commit.
+    if "squash_rebase" in pr:
+        flag(pr["squash_rebase"], "pr.squash_rebase")
     # pr.rerun_infra: false stops the one rerun of a red CI job that logs an outside fault (gh_red_rerun).
     if "rerun_infra" in pr:
         flag(pr["rerun_infra"], "pr.rerun_infra")
@@ -325,7 +331,11 @@ def check(rec, name=None):
             if (k in rel or k == "workflow") and (not isinstance(rel.get(k), str) or not WORKFLOW.fullmatch(rel[k])):
                 bad.append(f"release.{k} must be a workflow file name, for example release-stage.yml")
 
-    caps = obj(rec.get("caps", {}), "caps", {"launches_per_day", "usd_per_day", "usd_per_month", "runners"})
+    caps = obj(rec.get("caps", {}), "caps", {"launches_per_day", "usd_per_day", "usd_per_month", "runners", "run_minutes", "stall_minutes"})
+    # caps.run_minutes: when Google deletes a pipeline runner. caps.stall_minutes: a run with no new file for this long is stalled.
+    for k, least, most in (("run_minutes", 30, 240), ("stall_minutes", 10, 60)):
+        if k in caps and (not isinstance(caps[k], int) or isinstance(caps[k], bool) or not least <= caps[k] <= most):
+            bad.append(f"caps.{k} must be {least} to {most}")
     if "runners" in caps:
         most, v = ceiling("TEAM_CAP_RUNNERS", 8), caps["runners"]
         if not isinstance(v, int) or isinstance(v, bool) or not 1 <= v <= most:
@@ -490,6 +500,8 @@ def env(rec):
         yield "PIPE_JIRA_BOARD", jira["board"]
     if jira.get("sprint"):
         yield "PIPE_JIRA_SPRINT_MATCH", jira["sprint"]
+    if jira.get("done_status"):
+        yield "PIPE_JIRA_DONE_STATUS", jira["done_status"]
 
     # The engineer adds ai-fixme to any ticket; a secret team's states are ai-fixme-private-<state>.
     if jira.get("secret") is True:
@@ -509,6 +521,8 @@ def env(rec):
         yield "PIPE_INFRA_CHECKS", ",".join(pr["infra_checks"])
     if pr.get("rerun_infra") is False:
         yield "PIPE_RERUN_INFRA", "0"
+    if pr.get("squash_rebase") is True:
+        yield "PIPE_SQUASH_REBASE", "1"
     yield "PIPE_REVIEW_ROUNDS", str(pr.get("review_rounds", 2))
     yield "PIPE_ADMIN_REVIEW_ROUNDS", str(pr.get("admin_review_rounds", 10))
     yield "PIPE_REVIEW_QUIET_S", str(pr.get("review_quiet_minutes", 15) * 60)
@@ -523,6 +537,10 @@ def env(rec):
         yield "PIPE_JIRA_SECRET", rec["secrets"]["jira"]
     if "launches_per_day" in rec.get("caps", {}):
         yield "PIPE_MAX_LAUNCHES_PER_DAY", str(rec["caps"]["launches_per_day"])
+    if "run_minutes" in rec.get("caps", {}):
+        yield "PIPE_RUN_SECONDS", str(rec["caps"]["run_minutes"] * 60)
+    if "stall_minutes" in rec.get("caps", {}):
+        yield "PIPE_STALL_MINUTES", str(rec["caps"]["stall_minutes"])
     if "usd_per_day" in rec.get("caps", {}):
         yield "PIPE_TEAM_USD_DAY", str(rec["caps"]["usd_per_day"])
     if "usd_per_month" in rec.get("caps", {}):

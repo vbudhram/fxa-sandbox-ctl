@@ -111,5 +111,10 @@ check "squash goes back to the base; append stays on the PR head; a rebase round
 eval "$(sed -n '/^_finish_merge_parent() {/,/^}/p' "$here/finish.sh")"
 check "a rebase round's first parent is the PR head; a normal round has none" "$ph|" \
   "$(_finish_merge_parent "$tmp/w2" pr 1)|$(_finish_merge_parent "$tmp/w2" pr "")"
+check "pr.squash_rebase: the bot's own PR gets no merge parent; a fix run and a checked-out PR keep it" "|$ph|$ph" \
+  "$(PIPE_SQUASH_REBASE=1 _finish_merge_parent "$tmp/w2" pr 1)|$(PIPE_SQUASH_REBASE=1 _finish_merge_parent "$tmp/w2" pr 1 run1)|$(PIPE_SQUASH_REBASE=1 FXA_FINISH_PR=7 _finish_merge_parent "$tmp/w2" pr 1)"
+g -C "$tmp/w2" checkout -q -f -B pr origin/pr; printf 'hers\n' > "$tmp/w2/doc.md"; g -C "$tmp/w2" -c user.name=Ana commit -qam hers; g -C "$tmp/w2" push -q origin pr
+check "pr.squash_rebase: a PR with a person's commit keeps the merge commit" "$(g -C "$tmp/w2" rev-parse refs/remotes/origin/pr)" \
+  "$(PIPE_SQUASH_REBASE=1 _finish_merge_parent "$tmp/w2" pr 1)"
 
 [ "$fail" = 0 ] && echo "all checks pass"; exit "$fail"

@@ -2346,6 +2346,8 @@ cmd_launch() {
     shift
   done
   local key="${pos[0]:-}" slot="${pos[1]:-}" ctx="${pos[2]:-}"
+  # caps.run_minutes: the team's run limit for a pipeline runner.
+  local FXA_GCE_MAX_RUN_SECONDS="${PIPE_RUN_SECONDS:-${FXA_GCE_MAX_RUN_SECONDS:-5400}}"
   if [ -z "$key" ] || [ -z "$slot" ]; then
     echo "ERROR: launch needs <KEY> <slot> [context-file] [--ci <file>] [--rebase]" >&2
     return 1

@@ -78,6 +78,10 @@
 .tpage .field { display: flex; flex-direction: column; gap: var(--s1); min-width: 0; }
 .tpage .field label, .tpage .lb { font-weight: 600; font-size: var(--t-sub); }
 .tpage .opt { color: var(--faint); font-weight: 400; }
+.tpage .tinfo { background: none; border: 0; padding: var(--s1); margin: calc(-1 * var(--s1)) 0; color: var(--faint); line-height: 0; border-radius: var(--r-pill); }
+@media (hover: hover) { .tpage .tinfo:hover { background: none; color: var(--ink); } }
+.tpage .tinfo:active { color: var(--ink); }
+.tpage .tlab { display: flex; align-items: center; gap: var(--s1); }
 .tpage .fields2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s3); align-items: start; }
 @media (max-width: 640px) { .tpage .fields2 { grid-template-columns: minmax(0, 1fr); } }
 .tpage .group { border: 0; padding: 0; margin: 0; min-width: 0; }

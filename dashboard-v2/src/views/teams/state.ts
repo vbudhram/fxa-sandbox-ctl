@@ -163,7 +163,7 @@ export function openForm(team: string, item: string) {
   set({ form: { team, item, d }, people: null });
   if (item === 'access') loadChans(team);
   if (item === 'admins') loadNames(d.admins.map((a: J) => a.slack));
-  if (['tools', 'caps', 'skills', 'boot', 'egress'].includes(item)) loadOpts();
+  if (['tools', 'caps', 'runs', 'skills', 'boot', 'egress'].includes(item)) loadOpts();
 }
 export const editForm = (f: (d: J) => J) => set((s) => (s.form ? { form: { ...s.form, d: f(s.form.d) } } : {}));
 export const closeForm = () => set({ form: null, people: null });

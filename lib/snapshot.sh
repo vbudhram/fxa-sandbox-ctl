@@ -145,7 +145,7 @@ _snapshot_instances() {
       *)    name="$(printf '%s' "$line" | awk '{print $2}')"; state="$(printf '%s' "$line" | awk '{print $NF}')"; age="" ;;
     esac
     printf '%s\t%s\t%s\t%s\n' "$name" "$state" "$age" "$where"
-  done | jq -R -s --argjson max "${FXA_GCE_MAX_RUN_SECONDS:-5400}" 'split("\n") | map(select(length > 0) | split("\t"))
+  done | jq -R -s --argjson max "${PIPE_RUN_SECONDS:-${FXA_GCE_MAX_RUN_SECONDS:-5400}}" 'split("\n") | map(select(length > 0) | split("\t"))
       | map({ name: .[0], state: (.[1] // "" | ascii_downcase),
               age_seconds: (if (.[2] // "") == "" then null else (.[2] | tonumber) end),
               max_seconds: $max, where: (.[3] // null) })'
