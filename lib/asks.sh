@@ -33,7 +33,15 @@ asks_take() {
   [ "$asks" != '[]' ] || return 0
   jq -nc --argjson a "$asks" --arg adm "$(session_get "$key" turn_admin)" --arg who "$(session_get "$key" turn_asker)" \
     --argjson turn "$(words_turn "$key")" '{at: now, admin: ($adm == "1"), who: $who, turn: $turn, asks: $a}' >> "$f"
-  [ -n "${_ASKS_NO_JOB:-}" ] || nohup "${SCRIPT_DIR:-.}/fxa-sandbox-ctl" --backend gce session asks "$key" >> "${SESSION_DIR}/${key}.asks.log" 2>&1 < /dev/null &
+  # A plain command with &, never "a || b &": that runs the list in a subshell, which waits for the job and keeps
+  # the caller's stdio open, so the bot's call waits until the job ends.
+  [ -n "${_ASKS_NO_JOB:-}" ] || _ask_bg "${SCRIPT_DIR:-.}/fxa-sandbox-ctl" --backend gce session asks "$key"
+  return 0
+}
+
+# _ask_bg <ctl args...>   A host job that outlives this call. The log is the session's (the caller's $key) asks.log.
+_ask_bg() {
+  nohup "$@" >> "${SESSION_DIR}/${key}.asks.log" 2>&1 < /dev/null &
   return 0
 }
 
@@ -360,8 +368,7 @@ _ask_release() {
   if [ "$action" = smoke ]; then
     # The host follows the run, and the agent hears its result with the CircleCI failures (session_smoke_watch).
     touch "${SESSION_DIR}/${key}.watch-${id}"
-    [ -n "${_ASKS_NO_JOB:-}" ] || nohup "${SCRIPT_DIR:-.}/fxa-sandbox-ctl" --backend gce session smoke-watch "$key" "$id" "$(_ask_release_get "$line" tag)" \
-      >> "${SESSION_DIR}/${key}.asks.log" 2>&1 < /dev/null &
+    [ -n "${_ASKS_NO_JOB:-}" ] || _ask_bg "${SCRIPT_DIR:-.}/fxa-sandbox-ctl" --backend gce session smoke-watch "$key" "$id" "$(_ask_release_get "$line" tag)"
     echo "done: started ${url}. Give the engineer this link to watch it. The host sends the CircleCI link when the tests start, and the result when they end."; return 0
   fi
   _ask_release_dry "$line" || { echo "done: started ${url}"; return 0; }
@@ -520,8 +527,7 @@ _ask_point() {
   [ -n "$url" ] || { echo "failed: pushed ${n} commit(s) to ${branch}, but GitHub refused the PR into train-${train}."; return 1; }
   if [ -n "$key" ] && [ -z "${_ASKS_NO_JOB:-}" ]; then
     touch "${SESSION_DIR}/${key}.watch-chain"
-    nohup "${SCRIPT_DIR:-.}/fxa-sandbox-ctl" --backend gce session release-chain "$key" "$train" "$parent" "$url" "${2:-someone}" \
-      >> "${SESSION_DIR}/${key}.asks.log" 2>&1 < /dev/null &
+    _ask_bg "${SCRIPT_DIR:-.}/fxa-sandbox-ctl" --backend gce session release-chain "$key" "$train" "$parent" "$url" "${2:-someone}"
     echo "done: pushed ${n} commit(s) to ${branch} and opened ${url} (draft) into train-${train}.${skip:+ Skipped, already on the train:${skip}.} The host now follows it: CI, the dry run, the release to stage${PIPE_SMOKE_WORKFLOW:+ and the smoke tests}. It tells you each step. Do not write release or smoke host lines for it."
     return 0
   fi
@@ -768,7 +774,8 @@ session_smoke_watch() {
   done
   # The workflow prints "Pipeline: https://app.circleci.com/pipelines/github/<repo>/<n>" in its log.
   log="$(gh api "repos/${slug}/actions/runs/${id}/jobs" --jq '.jobs[0].id // empty' 2>/dev/null | head -1)"
-  [ -z "$log" ] || [ -n "$num" ] || num="$(gh api "repos/${slug}/actions/jobs/${log}/logs" 2>/dev/null | grep -oE "app\.circleci\.com/pipelines/github/${slug}/[0-9]+" | head -1 | sed 's#.*/##')"
+  # A run that stopped before CircleCI has no link: the grep finds nothing, and the result still goes out.
+  [ -z "$log" ] || [ -n "$num" ] || num="$(gh api "repos/${slug}/actions/jobs/${log}/logs" 2>/dev/null | grep -oE "app\.circleci\.com/pipelines/github/${slug}/[0-9]+" | head -1 | sed 's#.*/##' || true)"
   t="$(circleci_token)"
   if [ -n "${num:-}" ] && [ -n "$t" ]; then
     pid="$(_circleci_get "$t" "https://circleci.com/api/v2/project/gh/${slug}/pipeline/${num}" | jq -r '.id // empty' 2>/dev/null || true)"

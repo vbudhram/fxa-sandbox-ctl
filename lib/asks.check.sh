@@ -291,6 +291,21 @@ new; : > "$tmp/$k.queue"; touch "$tmp/$k.watch-chain"
 check "a chain that dies tells the agent" "1|0" "$(grep -c 'stopped by itself' "$tmp/$k.queue")|$(ls "$tmp/$k.watch-chain" 2>/dev/null | grep -c .)"
 check "the CI word: pending, failed, passed, none" "run|fail|pass|none" \
   "$(jq -r "$_ASKS_CI_JQ" <<< '{"statusCheckRollup":[{"__typename":"CheckRun","status":"IN_PROGRESS","conclusion":""},{"__typename":"StatusContext","state":"SUCCESS"}]}')|$(jq -r "$_ASKS_CI_JQ" <<< '{"statusCheckRollup":[{"__typename":"CheckRun","status":"COMPLETED","conclusion":"FAILURE"},{"__typename":"StatusContext","state":"PENDING"}]}')|$(jq -r "$_ASKS_CI_JQ" <<< '{"statusCheckRollup":[{"__typename":"CheckRun","status":"COMPLETED","conclusion":"SKIPPED"},{"__typename":"StatusContext","state":"SUCCESS"}]}')|$(jq -r "$_ASKS_CI_JQ" <<< '{"statusCheckRollup":[]}')"
+# A host job started by an ask must not hold the caller's output: the bot's call waits for it to close.
+mkdir -p "$tmp/sd"; printf '#!/bin/sh\nsleep 3\n' > "$tmp/sd/fxa-sandbox-ctl"; chmod +x "$tmp/sd/fxa-sandbox-ctl"
+new; t0="$(date +%s)"; got="$( (set -euo pipefail; gh() { rgh "$@"; }; SCRIPT_DIR="$tmp/sd" _ask_release "$k" 'smoke tag=v1.349.4' Cy) )"; t1="$(date +%s)"
+check "a smoke start returns while its watcher still runs" "1|1" "$(grep -c '^done: started' <<< "$got")|$([ $((t1 - t0)) -lt 2 ] && echo 1 || echo "$((t1 - t0))s")"
+t0="$(date +%s)"; got="$( (set -euo pipefail; SCRIPT_DIR="$tmp/sd" asks_take "$k" '[{"type":"turn_end","asks":["ready"]}]'; echo back) )"; t1="$(date +%s)"
+check "the asks job start returns while the job runs" "back|1" "$got|$([ $((t1 - t0)) -lt 2 ] && echo 1 || echo "$((t1 - t0))s")"
+rm -f "$tmp/$k".asks.jsonl
+
+# A smoke run that stopped before CircleCI started: no link in its log, and the watcher still sends the result.
+new; : > "$tmp/$k.queue"; touch "$tmp/$k.watch-77"
+( set -euo pipefail; gh() { case "$*" in *runs/77/jobs*) echo 5 ;; *runs/77*) echo "completed failure" ;; *jobs/5/logs*) echo '##[error]stage runs v1.351.3, not v1.351.1' ;; esac; }
+  circleci_token() { echo ""; }; sleep() { :; }; session_smoke_watch "$k" 77 v1.351.1 ) > /dev/null 2>&1
+check "a smoke run with no CircleCI pipeline still reports its result, not a stop" "1|0|0" \
+  "$(grep -c 'ended: completed failure' "$tmp/$k.queue")|$(grep -c 'stopped following' "$tmp/$k.queue")|$(ls "$tmp/$k".watch-77 2>/dev/null | grep -c .)"
+
 # While the smoke run runs, the watcher finds the CircleCI pipeline of the tag and sends its link once.
 new; : > "$tmp/$k.queue"; : > "$tmp/polls"
 ( gh() { case "$*" in *runs/77/jobs*) echo 5 ;; *runs/77*) echo x >> "$tmp/polls"; [ "$(grep -c . "$tmp/polls")" -ge 3 ] && echo "completed success" || echo "in_progress " ;; esac; }
