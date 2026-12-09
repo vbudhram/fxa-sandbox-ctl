@@ -55,7 +55,7 @@ check "a commit that is not on main or another train, or a merge, is refused" "1
 got="$(_ask_point "point train=350 commits=${A:0:10},${C:0:10}" Ana)"
 check "a conflict stops before any push and names the file" "1|1|0|0" \
   "$(grep -c "${C:0:12} conflicts with train-350 in c.txt" <<< "$got")|$(grep -c 'Nothing was pushed' <<< "$got")|$(git -C "$tmp/o.git" branch --list 'point/*' | grep -c .)|$(grep -c . "$tmp/gh")"
-check "the card names the branch, the train head, each commit and the chain after it" "mozilla/fxa-private point/v1.350.2 from train-350 at ${head:0:12}: ${A:0:12} ${D:0:12} ${B:0:12}, then its CI, the dry run and the stage release" \
+check "the card names the branch, the train head, each commit and the merge card after it" "mozilla/fxa-private point/v1.350.2 from train-350 at ${head:0:12}: ${A:0:12} ${D:0:12} ${B:0:12}, then a card to merge it into train-350 when its CI is green" \
   "$(_asks_target k "point train=350 commits=${A:0:10},${D:0:10},${B:0:10}")"
 got="$(_asks_card k Bo "point train=350 commits=${A:0:10},${C:0:10}")"
 check "a conflict refuses before the card is shown" "1|0" "$(grep -c "refused: ${C:0:12} conflicts with train-350 in c.txt" <<< "$got")|$(ls "$tmp"/k.confirm-* 2>/dev/null | grep -c .)"
@@ -71,7 +71,7 @@ check "each new commit is its own cherry-pick -x on the train head, and one alre
   "$(git -C "$tmp/o.git" rev-list --count "${head}..${tip}")|$(git -C "$tmp/o.git" rev-parse "${tip}~2")|$(grep -c "Skipped, already on the train: ${D:0:12}" <<< "$got")|$(git -C "$tmp/o.git" log -1 --format=%B "${tip}~1" | sed -n 's/^(cherry picked from commit \(.*\))$/\1/p')|$(git -C "$tmp/o.git" log -1 --format=%B "$tip" | sed -n 's/^(cherry picked from commit \(.*\))$/\1/p')|$(git -C "$tmp/o.git" show "${tip}:g.txt")|$(for f in b c d; do git -C "$tmp/o.git" show "${tip}:${f}.txt"; done | paste -sd' ' -)"
 check "after the PR, the same tap starts the host chain on the PR head" \
   "--backend gce session release-chain k 350 ${tip} https://github.com/mozilla/fxa-private/pull/9 Ana|1|1|0" \
-  "$(cat "$tmp/chain")|$(ls "$tmp/k.watch-chain" | grep -c .)|$(grep -c 'The host now follows it' <<< "$got")|$(grep -c 'dry_run=true' <<< "$got")"
+  "$(cat "$tmp/chain")|$(ls "$tmp/k.watch-chain" | grep -c .)|$(grep -c 'shows a card to merge it into train-350' <<< "$got")|$(grep -c 'dry_run=true' <<< "$got")"
 check "one draft PR into the train, and the host's worktree is gone" "1|1|1" \
   "$(grep -c 'pr create -R mozilla/fxa-private --draft --base train-350 --head point/v1.350.2 --title chore(release): point release v1.350.2' "$tmp/gh")|$(grep -c 'pull/9 (draft) into train-350' <<< "$got")|$(git -C "$tmp/r" worktree list | grep -c .)"
 check "a second ask for the same tag is refused" "1" "$(_ask_point "point train=350 commits=${A:0:10}" Ana | grep -c 'point/v1.350.2 already exists')"

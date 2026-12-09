@@ -106,6 +106,7 @@ asks_gate() {
     release|smoke) local o; o="$(_ask_release_inputs "$3")" || { echo "$o"; return 1; }
       _ask_release_dry "$3" && return 0 ;;
     point) local o; o="$(_ask_point_inputs "$3")" || { echo "$o"; return 1; } ;;
+    point-merge) local o; o="$(_ask_pm_inputs "$3")" || { echo "$o"; return 1; } ;;
     *) echo "refused: ${action:-an empty line} is not a host action."; return 1 ;;
   esac
   [ "$adm" = 1 ] || { echo "refused: only a team admin of ${PIPE_PROFILE:-this team} can ask for this, and ${who} is not one. Ask a team admin to say it in the thread."; return 1; }
@@ -169,6 +170,7 @@ _ask_one() {
     investigate) inv_ask "${rest%% *}" "$key" "$3" ;;
     release|smoke) _ask_release "$key" "$4" "$3" ;;
     point) _ask_point "$4" "$3" "$key" ;;
+    point-merge) _ask_point_merge "$key" "$4" "$3" ;;
     jira-comment) _ask_jira_comment "$key" "${rest%% *}" ;;
     *) _ask_gh "$key" "$action" $rest ;;
   esac
@@ -489,7 +491,7 @@ _ask_point_target() {
   picks="$(_ask_point_picks "$root" "$train" "$head" $(cut -d' ' -f5- <<< "$p"))" || { echo "$picks"; return 1; }
   grep -q '^pick ' <<< "$picks" || { echo "refused: train-${train} already has every commit."; return 1; }
   for c in $(cut -d' ' -f5- <<< "$p"); do s="${s} ${c:0:12}"; done
-  echo "${PIPE_REPO_SLUG} point/${tag} from train-${train} at ${head:0:12}:${s}, then its CI, the dry run and the stage release${PIPE_SMOKE_WORKFLOW:+ and the smoke tests}"
+  echo "${PIPE_REPO_SLUG} point/${tag} from train-${train} at ${head:0:12}:${s}, then a card to merge it into train-${train} when its CI is green"
 }
 
 # _ask_point <line> <who> [key]   Build the branch in a host worktree with no checkout, then push. A conflict stops it
@@ -528,10 +530,65 @@ _ask_point() {
   if [ -n "$key" ] && [ -z "${_ASKS_NO_JOB:-}" ]; then
     touch "${SESSION_DIR}/${key}.watch-chain"
     _ask_bg "${SCRIPT_DIR:-.}/fxa-sandbox-ctl" --backend gce session release-chain "$key" "$train" "$parent" "$url" "${2:-someone}"
-    echo "done: pushed ${n} commit(s) to ${branch} and opened ${url} (draft) into train-${train}.${skip:+ Skipped, already on the train:${skip}.} The host now follows it: CI, the dry run, the release to stage${PIPE_SMOKE_WORKFLOW:+ and the smoke tests}. It tells you each step. Do not write release or smoke host lines for it."
+    echo "done: pushed ${n} commit(s) to ${branch} and opened ${url} (draft) into train-${train}.${skip:+ Skipped, already on the train:${skip}.} The host waits for its CI, then shows a card to merge it into train-${train}; that tap starts the dry run, the stage release${PIPE_SMOKE_WORKFLOW:+ and the smoke tests}. It tells you each step. Do not write release or smoke host lines for it."
     return 0
   fi
   echo "done: pushed ${n} commit(s) to ${branch} and opened ${url} (draft) into train-${train}.${skip:+ Skipped, already on the train:${skip}.} When its CI is green, plan with 'host: release train=${train} sha=${parent} dry_run=true'."
+}
+
+# A point merge: 'point-merge train=<N> pr=<n> sha=<head>'. The one merge the host makes: a point PR that the host opened
+# (the App's point/v1.N.P branch into train-N), at the head that passed CI, after a team admin's tap. Then the release.
+
+# _ask_pm_inputs <line>   "<N> <pr> <sha>", or the refusal.
+_ask_pm_inputs() {
+  local rest k v train="" pr="" sha=""
+  read -r _ rest <<< "$1"
+  [ -n "${PIPE_RELEASE_WORKFLOW:-}" ] || { echo "refused: team ${PIPE_PROFILE:-?} has no release workflow set up."; return 1; }
+  for k in $rest; do
+    v="${k#*=}"
+    case "$k" in
+      train=*) [[ "$v" =~ ^[1-9][0-9]{0,4}$ ]] && train="$v" || { echo "refused: ${k} is not a valid train."; return 1; } ;;
+      pr=*) [[ "$v" =~ ^[1-9][0-9]{0,6}$ ]] && pr="$v" || { echo "refused: ${k} is not a PR number."; return 1; } ;;
+      sha=*) [[ "$v" =~ ^[0-9a-f]{40}$ ]] && sha="$v" || { echo "refused: ${k} is not a 40-character sha."; return 1; } ;;
+      *) echo "refused: ${k%%=*} is not an input of the point-merge ask."; return 1 ;;
+    esac
+  done
+  [ -n "$train" ] && [ -n "$pr" ] && [ -n "$sha" ] || { echo "refused: write point-merge train=<N> pr=<n> sha=<sha>."; return 1; }
+  echo "$train $pr $sha"
+}
+
+# _ask_pm_target <line>   What a merge card acts on: the PR must still be the host's point PR, at that head, with CI green.
+_ask_pm_target() {
+  local in train pr sha got base head ref state author ci tok
+  in="$(_ask_pm_inputs "$1")" || { echo "$in"; return 1; }
+  read -r train pr sha <<< "$in"
+  github_app_enabled 2>/dev/null || { echo "refused: the GitHub App is not set up on this host."; return 1; }
+  tok="$(github_app_token 2>/dev/null)" || { echo "failed: no GitHub App token for ${PIPE_REPO_SLUG}."; return 1; }
+  got="$(GH_TOKEN="$tok" gh pr view "$pr" -R "$PIPE_REPO_SLUG" --json baseRefName,headRefName,headRefOid,state,author,statusCheckRollup \
+    --jq "\"\(.baseRefName) \(.headRefName) \(.headRefOid) \(.state) \(.author.login) \" + (${_ASKS_CI_JQ})" 2>/dev/null)" \
+    || { echo "failed: could not read PR ${pr} of ${PIPE_REPO_SLUG}."; return 1; }
+  read -r base ref head state author ci <<< "$got"
+  [ "$base" = "train-${train}" ] && [[ "$ref" =~ ^point/v1\.${train}\.[0-9]+$ ]] && [[ "$author" == *"[bot]" || "$author" == app/* ]] \
+    || { echo "refused: PR ${pr} is not a point PR the host opened into train-${train}."; return 1; }
+  [ "$state" = OPEN ] || { echo "refused: PR ${pr} is ${state}, not open."; return 1; }
+  [ "$head" = "$sha" ] || { echo "refused: PR ${pr} is at ${head:0:12} now, not ${sha:0:12}."; return 1; }
+  [ "$ci" = pass ] || { echo "refused: CI on PR ${pr} is not green (${ci})."; return 1; }
+  echo "${PIPE_REPO_SLUG}#${pr} ${ref} at ${sha:0:12} (CI green): merge into train-${train}, then the dry run, the stage release${PIPE_SMOKE_WORKFLOW:+ and the smoke tests}"
+}
+
+# _ask_point_merge <key> <line> <who>   Mark the PR ready, merge it with a merge commit at that head, then start the release.
+_ask_point_merge() {
+  local key="$1" in train pr sha tok m url
+  in="$(_ask_pm_inputs "$2")" || { echo "$in"; return 1; }
+  read -r train pr sha <<< "$in"
+  tok="$(github_app_token 2>/dev/null)" || { echo "failed: no GitHub App token for ${PIPE_REPO_SLUG}."; return 1; }
+  url="https://github.com/${PIPE_REPO_SLUG}/pull/${pr}"
+  GH_TOKEN="$tok" gh pr ready "$pr" -R "$PIPE_REPO_SLUG" >/dev/null 2>&1 || true
+  # Not retried: GitHub merges once at that sha, or refuses, and the PR then says which.
+  m="$(GH_TOKEN="$tok" gh api -X PUT "repos/${PIPE_REPO_SLUG}/pulls/${pr}/merge" -f merge_method=merge -f sha="$sha" --jq '.sha // empty' 2>/dev/null || true)"
+  [[ "$m" =~ ^[0-9a-f]{40}$ ]] || { echo "failed: GitHub did not merge ${url}. Merge it on GitHub with a merge commit, then plan with 'host: release train=${train} dry_run=true'."; return 1; }
+  [ -n "${_ASKS_NO_JOB:-}" ] || { touch "${SESSION_DIR}/${key}.watch-chain"; _ask_bg "${SCRIPT_DIR:-.}/fxa-sandbox-ctl" --backend gce session release-chain "$key" "$train" "$m" "$url" "${3:-someone}" --merged; }
+  echo "done: merged ${url} into train-${train} as ${m:0:12}. The host now runs the dry run on it, the stage release${PIPE_SMOKE_WORKFLOW:+ and the smoke tests}, and tells you each step."
 }
 
 # _ask_comment_body <key>   The agent's comment file, taken off the runner and masked (exact values too).
@@ -545,7 +602,7 @@ _ask_comment_body() {
 _asks_target() {
   local key="$1" action rest a url="" pr slug num got full author tok
   read -r action rest <<< "$2"
-  case "$action" in release|smoke) _ask_release_target "$2"; return ;; point) _ask_point_target "$2"; return ;; esac
+  case "$action" in release|smoke) _ask_release_target "$2"; return ;; point) _ask_point_target "$2"; return ;; point-merge) _ask_pm_target "$2"; return ;; esac
   if [ "$action" = add-repo ]; then got="$(_asks_repo_row "${rest%% *}")" || { echo "refused: not a team repo."; return 1; }; echo "repo ${got%% *}"; return 0; fi
   [ "$action" != investigate ] || { inv_ask "${rest%% *}" "$key" "" --check; return; }
   [ "$action" != jira-comment ] || { _asks_jira_ours "${rest%% *}" && echo "Jira ${rest%% *}"; return; }
@@ -810,22 +867,33 @@ _chain_note() {
 # wait for the PR's CI, run the dry run, and when the plan is this sha with no flagged PR, the real run as <who>,
 # then the smoke tests. Any other result stops it with a note, or with the real-run card for a tap.
 session_release_chain() {
-  local key="$1" train="$2" sha="$3" pr="$4" who="${5:-someone}" slug="${PIPE_REPO_SLUG:-mozilla/fxa}" w="${SESSION_DIR}/${1}.watch-chain"
-  local i got="" out="" p_st="" p_sha="" p_fl="" p_url="" id="" st="" tag=""
+  local key="$1" train="$2" sha="$3" pr="$4" who="${5:-someone}" merged="${6:-}" slug="${PIPE_REPO_SLUG:-mozilla/fxa}" w="${SESSION_DIR}/${1}.watch-chain"
+  local i got="" out="" p_st="" p_sha="" p_fl="" p_url="" id="" st="" tag="" green=0
+  local by_hand="When it is green, merge it into train-${train} on GitHub, then plan with 'host: release train=${train} dry_run=true'."
   [[ "$train" =~ ^[1-9][0-9]{0,4}$ && "$sha" =~ ^[0-9a-f]{40}$ && "$pr" =~ ^https://github\.com/[^/]+/[^/]+/pull/[0-9]+$ ]] || { rm -f "$w"; return 1; }
+  [ -z "$merged" ] || [ "$merged" = --merged ] || { rm -f "$w"; return 1; }
   # A job that dies says so, not silence: the EXIT trap tells the agent unless the chain ended on purpose.
   # The values are checked above, and the trap runs after this function's locals are gone: expand them now.
   trap "[ ! -e '${w}' ] || { rm -f '${w}'; _chain_note '${key}' 'the host job stopped by itself before the end. Check ${pr} and the release runs.'; }" EXIT
   local GH_TOKEN=""; export GH_TOKEN
-  for i in $(seq 180); do
+  # Before the merge: wait for the PR's CI, then put the merge on a card. The tap starts this job again, --merged.
+  [ -n "$merged" ] || for i in $(seq 180); do
     touch "$w"; GH_TOKEN="$(github_app_token 2>/dev/null)" || GH_TOKEN=""
     got="$(gh pr view "$pr" --json headRefOid,statusCheckRollup --jq "\"\(.headRefOid) \" + (${_ASKS_CI_JQ})" 2>/dev/null || true)"
-    [ -z "$got" ] || [ "${got%% *}" = "$sha" ] || { rm -f "$w"; _chain_note "$key" "${pr} changed after the host opened it, so the host stopped. Plan it with 'host: release train=${train} sha=${got%% *} dry_run=true'."; return 0; }
+    [ -z "$got" ] || [ "${got%% *}" = "$sha" ] || { rm -f "$w"; _chain_note "$key" "${pr} changed after the host opened it, so the host stopped. ${by_hand}"; return 0; }
     case "${got#* }" in
-      pass) break ;;
-      fail) rm -f "$w"; _chain_note "$key" "CI failed on ${pr}, so the host stopped. Look at ${pr}/checks; when it is green, plan with 'host: release train=${train} sha=${sha} dry_run=true'."; return 0 ;;
+      # Green twice, a poll apart: a CI service that adds its status late (CircleCI) has then shown up.
+      pass) green=$((green + 1)); if [ "$green" -ge 2 ]; then
+          out="$(_ask_run _asks_card "$key" "$who" "point-merge train=${train} pr=${pr##*/} sha=${sha}")"
+          rm -f "$w"
+          if [[ "$out" == waiting:* ]]; then _chain_note "$key" "CI passed on ${pr}. The thread shows a card to merge it into train-${train}; the same tap starts the dry run on the train, the stage release and the smoke tests. If the card expires, write 'host: point-merge train=${train} pr=${pr##*/} sha=${sha}' to show it again."
+          else _chain_note "$key" "CI passed on ${pr}, but the merge card did not show: ${out} ${by_hand}"; fi
+          return 0
+        fi ;;
+      fail) rm -f "$w"; _chain_note "$key" "CI failed on ${pr}, so the host stopped. Look at ${pr}/checks. ${by_hand}"; return 0 ;;
+      *) green=0 ;;
     esac
-    [ "$i" = 180 ] && { rm -f "$w"; _chain_note "$key" "CI on ${pr} did not finish in 3 hours, so the host stopped. When it is green, plan with 'host: release train=${train} sha=${sha} dry_run=true'."; return 0; }
+    [ "$i" = 180 ] && { rm -f "$w"; _chain_note "$key" "CI on ${pr} did not finish in 3 hours, so the host stopped. ${by_hand}"; return 0; }
     sleep 60
   done
   touch "$w"
@@ -836,8 +904,8 @@ session_release_chain() {
     rm -f "$w"
     if [ "$p_st" = success ] && [ "$p_sha" != none ]; then
       out="$(_ask_run _asks_card "$key" "$who" "release train=${train} sha=${p_sha} dry_run=false$([ "$p_fl" = none ] || echo " flagged=${p_fl}")")"
-      _chain_note "$key" "CI passed and the dry run ${p_url} passed, but $([ "$p_sha" != "$sha" ] && echo "its commit ${p_sha:0:12} is not the PR head ${sha:0:12}" || echo "it flagged PRs ${p_fl}"), so the host did not start the real run. Read /workspace/.fxa-release-plan.md and show it. ${out}"
-    else _chain_note "$key" "CI passed, but the dry run ${p_url} ended ${p_st}, so the host stopped. Read /workspace/.fxa-release-plan.md and show the reason."; fi
+      _chain_note "$key" "the dry run ${p_url} passed, but $([ "$p_sha" != "$sha" ] && echo "its commit ${p_sha:0:12} is not ${sha:0:12}, the one the host asked for" || echo "it flagged PRs ${p_fl}"), so the host did not start the real run. Read /workspace/.fxa-release-plan.md and show it. ${out}"
+    else _chain_note "$key" "the dry run ${p_url} ended ${p_st}, so the host stopped. Read /workspace/.fxa-release-plan.md and show the reason."; fi
     return 0
   fi
   out="$(_ask_run _ask_release "$key" "release train=${train} sha=${sha} dry_run=false" "$who")"
@@ -845,7 +913,7 @@ session_release_chain() {
   jq -nc --arg k "$key" --arg w "$who" --arg a "release train=${train} sha=${sha} dry_run=false" --arg o "$out" \
     '{at: now, key: $k, asked_by: $w, tapped_by: "release chain", admin: true, ask: $a, result: $o}' >> "${SESSION_DIR}/${key}.host-actions.jsonl"
   [ -n "$id" ] || { rm -f "$w"; _chain_note "$key" "the dry run ${p_url} passed, but the real run did not start: ${out}"; return 0; }
-  _chain_note "$key" "CI passed, and the dry run ${p_url} planned ${sha:0:12} with no flagged PR. The host started the real run for ${who}: https://github.com/${slug}/actions/runs/${id}. It tags, builds and deploys to stage."
+  _chain_note "$key" "the dry run ${p_url} planned ${sha:0:12} with no flagged PR. The host started the real run for ${who}: https://github.com/${slug}/actions/runs/${id}. It tags, builds and deploys to stage."
   # The tag, the build and the stage wait take about 30 minutes: 2 hours at most.
   local build=""
   for i in $(seq 120); do

@@ -106,10 +106,11 @@ _session_first_prompt() {
   For a point release of named commits ('a point release for train 350 with X Y Z'), write
   'host: point train=<N> commits=<sha>,<sha>' in the order given, with 12-character SHAs. After a team admin's tap, the host
   cherry-picks each one with -x onto point/<next tag> from train-<N>, one signed commit each, and opens a
-  draft PR into train-<N>. Do not cherry-pick or push them yourself. The same tap covers the rest: the host
-  waits for the PR's CI, runs the dry run, and when the plan is the PR head with no flagged PR, starts the real run${PIPE_SMOKE_WORKFLOW:+
-  and then the smoke tests}. It sends you a note at each step; tell the engineer each one in one line. Write a release
-  or smoke line for it only when a host note says the host stopped.
+  draft PR into train-<N>. Do not cherry-pick or push them yourself. The host waits for the PR's CI, then shows
+  a card to merge the PR into train-<N>, so the train holds what is tagged. That tap merges it, runs the dry run on
+  the train, and when the plan is the merge with no flagged PR, starts the real run${PIPE_SMOKE_WORKFLOW:+ and then the smoke tests}.
+  It sends you a note at each step; tell the engineer each one in one line, with its links. Write a release or
+  smoke line for it only when a host note says the host stopped.
   Never tag, push a tag or start a build another way."
   [ "${FXA_JIRA_DRAFTS:-}" = 1 ] && _session_jira_project >/dev/null 2>&1 && jira="
 - To file a Jira ticket (someone asks for one, or you offer a bug or follow-up work worth

@@ -260,14 +260,21 @@ check "the watcher queues the result with the failed workflow first, as a host t
 
 # The release chain after a point PR: CI, the dry run, the real run as the tapper, then the smoke tests.
 S=0c8976e40f93c55462a37854c9d4432a8917ab60 PR=https://github.com/mozilla/fxa/pull/9
-chain() { ( gh() { case "$*" in "pr view"*) echo "${HEADSHA:-$S} ${CHECKS:-pass}" ;;
+chain() { ( gh() { case "$*" in "pr view"*baseRefName*) echo "train-349 point/v1.349.5 ${HEADSHA:-$S} OPEN app/fxa-agent ${CHECKS:-pass}" ;;
+    "pr view"*) echo "${HEADSHA:-$S} ${CHECKS:-pass}" ;;
     "api repos/mozilla/fxa/actions/runs/77 --jq"*) echo x >> "$tmp/polls"; if [ "$(grep -c . "$tmp/polls")" = "${RUNNING_AT:-0}" ]; then echo "in_progress "; else rgh "$@"; fi ;;
     *) PLAN_EXTRA="- Commit: \`${PLANSHA:-$S}\` (train)
 ${FLAG:-}
 " rgh "$@" ;; esac; }
   circleci_token() { echo ct; }
   _circleci_get() { echo '{"items":[{"number":41,"trigger":{"type":"api"},"vcs":{"revision":"'"$S"'","tag":"v1.349.5"}},{"number":40,"trigger":{"type":"webhook"},"vcs":{"revision":"'"$S"'","tag":"v1.349.5"}}]}'; }
-  sleep() { :; }; _ask_point_tag() { echo v1.349.5; }; _ASKS_NO_JOB=1 session_release_chain "$k" 349 "$S" "$PR" Ana ) > /dev/null 2>&1; }
+  sleep() { :; }; _ask_point_tag() { echo v1.349.5; }; _ASKS_NO_JOB=1 session_release_chain "$k" 349 "$S" "$PR" Ana ${MODE:-} ) > /dev/null 2>&1; }
+new; : > "$tmp/gh"; : > "$tmp/$k.queue"; touch "$tmp/$k.watch-chain"; chain
+c="$(ls "$tmp/$k".confirm-* 2>/dev/null | head -1)"
+check "before the merge, green CI puts the merge on a card and runs nothing" \
+  "0|point-merge train=349 pr=9 sha=${S}|mozilla/fxa#9 point/v1.349.5 at ${S:0:12} (CI green): merge into train-349, then the dry run, the stage release and the smoke tests|1|0" \
+  "$(grep -c dispatches "$tmp/gh")|$(jq -r .ask "$c")|$(jq -r .target "$c")|$(grep -c 'shows a card to merge it into train-349' "$tmp/$k.queue")|$(ls "$tmp/$k.watch-chain" 2>/dev/null | grep -c .)"
+export MODE=--merged
 new; : > "$tmp/gh"; : > "$tmp/$k.queue"; touch "$tmp/$k.watch-chain"; chain
 check "a green PR with a matching plan runs the dry run, the real run as the tapper, then the smoke tests, with no card" \
   "3|1|1|1|0|0|2|1" \
@@ -281,11 +288,32 @@ check "a plan that flags a PR stops before the real run and shows the real-run c
   "1|release train=349 sha=${S} dry_run=false flagged=351|1" \
   "$(grep -c dispatches "$tmp/gh")|$(jq -r .ask "$c")|$(grep -c 'it flagged PRs 351' "$tmp/$k.queue")"
 new; : > "$tmp/gh"; : > "$tmp/$k.queue"; PLANSHA=1111111111111111111111111111111111111111 chain
-check "a plan of another commit stops before the real run" "1|1" "$(grep -c dispatches "$tmp/gh")|$(grep -c 'is not the PR head' "$tmp/$k.queue")"
+check "a plan of another commit stops before the real run" "1|1" "$(grep -c dispatches "$tmp/gh")|$(grep -c 'the one the host asked for' "$tmp/$k.queue")"
+unset MODE
 new; : > "$tmp/gh"; : > "$tmp/$k.queue"; CHECKS=fail chain
 check "red CI stops the chain before any run" "0|1" "$(grep -c dispatches "$tmp/gh")|$(grep -c 'CI failed on' "$tmp/$k.queue")"
 new; : > "$tmp/gh"; : > "$tmp/$k.queue"; HEADSHA=2222222222222222222222222222222222222222 chain
-check "a PR that moved stops the chain and names the new head" "0|1" "$(grep -c dispatches "$tmp/gh")|$(grep -c 'sha=2222222222222222222222222222222222222222 dry_run=true' "$tmp/$k.queue")"
+check "a PR that moved stops the chain with no card" "0|1|0" "$(grep -c dispatches "$tmp/gh")|$(grep -c 'changed after the host opened it' "$tmp/$k.queue")|$(ls "$tmp/$k".confirm-* 2>/dev/null | grep -c .)"
+
+# The merge card: only the host's own point PR, at the head that passed, by a team admin's tap, never from words.
+pmgh() { case "$*" in "pr view"*) echo "${PMBASE:-train-349} ${PMREF:-point/v1.349.5} ${HEADSHA:-$S} ${PMSTATE:-OPEN} ${PMAUTHOR:-app/fxa-agent} ${CHECKS:-pass}" ;;
+  "pr ready"*) echo "ready $*" >> "$tmp/gh" ;; "api -X PUT"*) echo "$*" >> "$tmp/gh"; [ -n "${PMFAIL:-}" ] || echo 3333333333333333333333333333333333333333 ;; esac; }
+pmt() { ( gh() { pmgh "$@"; }; _asks_target "$k" "point-merge train=349 pr=9 sha=${S}" ); }
+check "the merge target refuses another base, branch, author, a closed PR, a moved head or CI not green" "1|1|1|1|1|1" \
+  "$(PMBASE=main pmt | grep -c 'not a point PR')|$(PMREF=fix/x pmt | grep -c 'not a point PR')|$(PMAUTHOR=someone pmt | grep -c 'not a point PR')|$(PMSTATE=MERGED pmt | grep -c 'MERGED, not open')|$(HEADSHA=2222222222222222222222222222222222222222 pmt | grep -c 'at 222222222222 now')|$(CHECKS=run pmt | grep -c 'not green (run)')"
+check "a non-admin is refused, and an admin's words never run a merge" "1|1" \
+  "$(asks_gate 0 Bo "point-merge train=349 pr=9 sha=${S}" >/dev/null; echo $?)|$(_asks_words "$k" 0 "point-merge train=349 pr=9 sha=${S}"; echo $?)"
+new; : > "$tmp/gh"; rm -f "$tmp/chain"; mkdir -p "$tmp/sd2"
+printf '#!/bin/sh\necho "$*" > "%s/chain"\n' "$tmp" > "$tmp/sd2/fxa-sandbox-ctl"; chmod +x "$tmp/sd2/fxa-sandbox-ctl"
+got="$(gh() { pmgh "$@"; }; SCRIPT_DIR="$tmp/sd2" _ask_one "$k" 1 Ana "point-merge train=349 pr=9 sha=${S}")"
+for i in 1 2 3 4 5 6 7 8 9 10; do [ -s "$tmp/chain" ] && break; sleep 0.2; done
+check "the merge starts the release chain on the merge commit, past the CI wait" \
+  "--backend gce session release-chain ${k} 349 3333333333333333333333333333333333333333 https://github.com/mozilla/fxa/pull/9 Ana --merged" "$(cat "$tmp/chain" 2>/dev/null)"
+check "a tapped merge marks the PR ready, merges with a merge commit at that head, then starts the release on the merge" \
+  "1|1|done: merged https://github.com/mozilla/fxa/pull/9 into train-349 as 333333333333. The host now runs the dry run on it, the stage release and the smoke tests, and tells you each step." \
+  "$(grep -c '^ready pr ready 9 -R mozilla/fxa' "$tmp/gh")|$(grep -c "api -X PUT repos/mozilla/fxa/pulls/9/merge -f merge_method=merge -f sha=${S}" "$tmp/gh")|$got"
+got="$(gh() { PMFAIL=1 pmgh "$@"; }; _ASKS_NO_JOB=1 _ask_one "$k" 1 Ana "point-merge train=349 pr=9 sha=${S}")"
+check "a merge GitHub refuses says how to go on by hand" "1" "$(grep -c "did not merge https://github.com/mozilla/fxa/pull/9. Merge it on GitHub" <<< "$got")"
 new; : > "$tmp/$k.queue"; touch "$tmp/$k.watch-chain"
 ( touch() { exit 3; }; session_release_chain "$k" 349 "$S" "$PR" Ana ) > /dev/null 2>&1
 check "a chain that dies tells the agent" "1|0" "$(grep -c 'stopped by itself' "$tmp/$k.queue")|$(ls "$tmp/$k.watch-chain" 2>/dev/null | grep -c .)"
