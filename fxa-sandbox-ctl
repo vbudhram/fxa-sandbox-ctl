@@ -2645,6 +2645,8 @@ cmd_task() {
   [ "$FXA_VM_BACKEND" = gce ] || { echo "ERROR: sessions run on gce only; pass --backend gce" >&2; return 1; }
   session_exists "$key" && { echo "ERROR: session ${key} already exists" >&2; return 1; }
   local why; if why="$(sessions_paused)"; then echo "ERROR: agent sessions are paused by the operator: ${why}" >&2; return 1; fi
+  # A session whose start was refused has no record. Start fresh: an error here failed every later message of the thread.
+  [ -z "$resume_from" ] || session_exists "$resume_from" || resume_from=""
   # Codex is off unless the host opts in: the manager VM has no Codex login.
   local eff="$runtime"; [ -n "$resume_from" ] && [ -z "$eff" ] && eff="$(session_get "$resume_from" runtime)"
   if [ -z "$fix" ] && [ "${eff:-${FXA_SESSION_RUNTIME:-claude}}" = codex ] && [ "${FXA_SESSION_CODEX:-}" != 1 ]; then
@@ -2661,7 +2663,7 @@ cmd_task() {
   # A routine run is not continued (by --resume-from, !restart, a move, or a tag in its thread that would
   # carry its PR): a new session would lose its memory off, watch_narrow and cap. Fail closed.
   # Only a Slack session (or an old record with no source) carries forward; an unreadable one does not.
-  # A missing record gets the resume path's own error below.
+  # A missing record was dropped above, so it carries nothing.
   local from_src; [ -n "$resume_from" ] && session_exists "$resume_from" && from_src="$(session_get "$resume_from" source 2>/dev/null || echo unreadable)"
   # The one exception: a review round on the PR a scheduled pr routine opened. It keeps the run's cap and taint;
   # a narrowed run (a security review, a dependency fix) has no PR round.
@@ -3568,6 +3570,9 @@ cmd_session() {
         || { echo "usage: session sh <key> --by <slack user> [--admin] < command" >&2; return 2; }
       session_sh "$2" "${4:-}" "$([ "${5:-}" = --admin ] && echo 1 || echo 0)" ;;
     # The newest session that made or worked on a PR, for !stack checkout, else the pipeline ticket that made it: null for none.
+    # pr-fork <PR link>   "true" for a fork's PR: the bot then starts a plain session, because a checkout of it is refused.
+    pr-fork) [[ "${2:-}" =~ ^https://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/pull/[0-9]+$ ]] || { echo "usage: session pr-fork <PR link>" >&2; return 2; }
+      gh pr view "$2" --json isCrossRepository -q .isCrossRepository 2>/dev/null || echo false ;;
     find-pr) [[ "${2:-}" =~ ^https://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/pull/[0-9]+$ ]] || { echo "usage: session find-pr <PR link>" >&2; return 2; }
       local fp; fp="$(_session_records | jq -sc --arg u "$2" '[.[] | select(.pr_url == $u or .review_pr == $u or any((.trees // [])[]; .pr_url == $u or .review_pr == $u))]
         | sort_by(-(.created // 0)) | first | if . then {key, state, profile: (.profile // ""), thread: (.thread // null), owner}

@@ -89,6 +89,7 @@ echo '{"key":"agent-sl01","state":"stopped","source":"slack"}' > "$tmp/agent-sl0
 check "a Slack session still resumes" "agent-rs04 starting" \
   "$(FXA_VM_BACKEND=gce cmd_task --source slack --id agent-rs04 --owner U1 --prompt-file "$tmp/go.md" --resume-from agent-sl01 2>/dev/null)"
 
+
 # A routine run never takes the thread's PR: no resume_from, no fresh round, and not the Slack session's connectors (D7).
 echo '{"key":"agent-slk9","state":"stopped","source":"slack","mcp":"slackonly","pr_url":"https://github.com/mozilla/PyFxA/pull/4"}' > "$tmp/agent-slk9.json"
 thread_set C0OWN00:1790000000.000200 pr_url https://github.com/mozilla/PyFxA/pull/4 pr_session agent-slk9
@@ -123,9 +124,9 @@ check "a multi-repo routine names each repo at its default branch" "2|0" \
 jq '.branch = "release-1"' "$tmp/multi.json" > "$tmp/multi-br.json"
 check "a row with a branch and two repos is refused" "ERROR: the run's branch is not valid (a branch goes with exactly one repo)" \
   "$(python3 -I "$SANDBOX_ROOT/lib/routine.py" prompt "$tmp/multi-br.json" "$tmp/multi-heads.json" pyfxa 0123456789ab 2>&1 >/dev/null)"
-# --resume-from a session that does not exist: the resume path's own error, not the routine one.
+# --resume-from a session that does not exist: a fresh start, not the routine refusal.
 got="$(FXA_VM_BACKEND=gce cmd_task --source slack --id agent-rs09 --owner U1 --prompt-file "$tmp/go.md" --resume-from agent-nope99 2>&1)"
-check "--resume-from a missing session is not reported as a routine run" "no|none" "$(grep -c 'routine run cannot be continued' <<< "$got" | sed 's/^0$/no/')|$(none agent-rs09)"
+check "--resume-from a missing session is not reported as a routine run, and starts fresh" "no|session agent-rs09" "$(grep -c 'routine run cannot be continued' <<< "$got" | sed 's/^0$/no/')|$(none agent-rs09)"
 # No return path leaves a prompt temp file: a bad row, and a full session cap.
 mkdir -p "$tmp/t"; r9="$(run pyfxa claimed code-review '{"mozilla/PyFxA": {"start": null, "head": "zz"}}')"; r10="$(run pyfxa claimed)"
 TMPDIR="$tmp/t" task pyfxa agent-rt22 --routine-run "$r9" >/dev/null 2>&1
