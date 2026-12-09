@@ -243,7 +243,7 @@ check "a workflow that changed before the tap refuses, and nothing is dispatched
 c="$(ls "$tmp/$k".confirm-* | head -1)"; n="${c##*confirm-}"; s="$(jq -r .sha "$c")"; : > "$tmp/gh"
 got="$(gh() { rgh "$@"; }; asks_confirm "$k" "$n" "$s" allow Cy 1)"
 check "an admin's tap on a smoke card dispatches the smoke workflow once, with no requested_by, and the host follows it" \
-  "done: started https://github.com/mozilla/fxa/actions/runs/77. The host follows it and tells you its result.|1|0|1" \
+  "done: started https://github.com/mozilla/fxa/actions/runs/77. Give the engineer this link to watch it. The host sends the CircleCI link when the tests start, and the result when they end.|1|0|1" \
   "$got|$(grep -c 'smoke-stage.yml/dispatches -f ref=main -f inputs\[tag\]=v1.349.4 -F' "$tmp/gh")|$(grep -c requested_by "$tmp/gh")|$(ls "$tmp/$k".watch-77 | grep -c .)"
 
 # The watcher: the run's result and its CircleCI workflows, failed first, go in one host note.
@@ -260,14 +260,21 @@ check "the watcher queues the result with the failed workflow first, as a host t
 
 # The release chain after a point PR: CI, the dry run, the real run as the tapper, then the smoke tests.
 S=0c8976e40f93c55462a37854c9d4432a8917ab60 PR=https://github.com/mozilla/fxa/pull/9
-chain() { ( gh() { case "$*" in "pr view"*) echo "${HEADSHA:-$S} ${CHECKS:-pass}" ;; *) PLAN_EXTRA="- Commit: \`${PLANSHA:-$S}\` (train)
+chain() { ( gh() { case "$*" in "pr view"*) echo "${HEADSHA:-$S} ${CHECKS:-pass}" ;;
+    "api repos/mozilla/fxa/actions/runs/77 --jq"*) echo x >> "$tmp/polls"; if [ "$(grep -c . "$tmp/polls")" = "${RUNNING_AT:-0}" ]; then echo "in_progress "; else rgh "$@"; fi ;;
+    *) PLAN_EXTRA="- Commit: \`${PLANSHA:-$S}\` (train)
 ${FLAG:-}
 " rgh "$@" ;; esac; }
+  circleci_token() { echo ct; }
+  _circleci_get() { echo '{"items":[{"number":41,"trigger":{"type":"api"},"vcs":{"revision":"'"$S"'","tag":"v1.349.5"}},{"number":40,"trigger":{"type":"webhook"},"vcs":{"revision":"'"$S"'","tag":"v1.349.5"}}]}'; }
   sleep() { :; }; _ask_point_tag() { echo v1.349.5; }; _ASKS_NO_JOB=1 session_release_chain "$k" 349 "$S" "$PR" Ana ) > /dev/null 2>&1; }
 new; : > "$tmp/gh"; : > "$tmp/$k.queue"; touch "$tmp/$k.watch-chain"; chain
 check "a green PR with a matching plan runs the dry run, the real run as the tapper, then the smoke tests, with no card" \
   "3|1|1|1|0|0|2|1" \
   "$(grep -c dispatches "$tmp/gh")|$(grep -c 'release-stage.yml/dispatches.*inputs\[dry_run\]=false.*inputs\[requested_by\]=Ana' "$tmp/gh")|$(grep -c 'smoke-stage.yml/dispatches.*inputs\[tag\]=v1.349.5' "$tmp/gh")|$(grep -c 'started the real run for Ana' "$tmp/$k.queue")|$(ls "$tmp/$k".confirm-* 2>/dev/null | grep -c .)|$(ls "$tmp/$k.watch-chain" 2>/dev/null | grep -c .)|$(grep -c '^(Host: the point release chain' "$tmp/$k.queue")|$(jq -s '[.[] | select(.tapped_by == "release chain")] | length' "$tmp/$k.host-actions.jsonl")"
+new; : > "$tmp/gh"; : > "$tmp/$k.queue"; : > "$tmp/polls"; RUNNING_AT=2 chain
+check "while the real run runs, the chain sends the CircleCI build of the tag once, with the run link" "1|1" \
+  "$(grep -c 'Watch it at https://app.circleci.com/pipelines/github/mozilla/fxa/40, and the release run at https://github.com/mozilla/fxa/actions/runs/77' "$tmp/$k.queue")|$(grep -c 'CircleCI builds it' "$tmp/$k.queue")"
 new; : > "$tmp/gh"; : > "$tmp/$k.queue"; FLAG='- Flagged: #351 (CircleCI red) (flagged=351)' chain
 c="$(ls "$tmp/$k".confirm-* 2>/dev/null | head -1)"
 check "a plan that flags a PR stops before the real run and shows the real-run card" \
@@ -284,4 +291,13 @@ new; : > "$tmp/$k.queue"; touch "$tmp/$k.watch-chain"
 check "a chain that dies tells the agent" "1|0" "$(grep -c 'stopped by itself' "$tmp/$k.queue")|$(ls "$tmp/$k.watch-chain" 2>/dev/null | grep -c .)"
 check "the CI word: pending, failed, passed, none" "run|fail|pass|none" \
   "$(jq -r "$_ASKS_CI_JQ" <<< '{"statusCheckRollup":[{"__typename":"CheckRun","status":"IN_PROGRESS","conclusion":""},{"__typename":"StatusContext","state":"SUCCESS"}]}')|$(jq -r "$_ASKS_CI_JQ" <<< '{"statusCheckRollup":[{"__typename":"CheckRun","status":"COMPLETED","conclusion":"FAILURE"},{"__typename":"StatusContext","state":"PENDING"}]}')|$(jq -r "$_ASKS_CI_JQ" <<< '{"statusCheckRollup":[{"__typename":"CheckRun","status":"COMPLETED","conclusion":"SKIPPED"},{"__typename":"StatusContext","state":"SUCCESS"}]}')|$(jq -r "$_ASKS_CI_JQ" <<< '{"statusCheckRollup":[]}')"
+# While the smoke run runs, the watcher finds the CircleCI pipeline of the tag and sends its link once.
+new; : > "$tmp/$k.queue"; : > "$tmp/polls"
+( gh() { case "$*" in *runs/77/jobs*) echo 5 ;; *runs/77*) echo x >> "$tmp/polls"; [ "$(grep -c . "$tmp/polls")" -ge 3 ] && echo "completed success" || echo "in_progress " ;; esac; }
+  circleci_token() { echo ct; }
+  _circleci_get() { case "$2" in */project/gh/mozilla/fxa/pipeline) echo '{"items":[{"number":9,"trigger":{"type":"api"},"vcs":{"tag":"v1.349.4"},"created_at":"2001-01-01T00:00:00Z"},{"number":8,"trigger":{"type":"api"},"vcs":{"tag":"v1.349.4"},"created_at":"2999-01-01T00:00:00Z"}]}' | jq '.items |= reverse' ;;
+    */pipeline/8) echo '{"id":"p-8"}' ;; */pipeline/p-8/workflow) echo '{"items":[{"name":"stage_smoke","status":"success","id":"w"}]}' ;; esac; }
+  sleep() { :; }; session_smoke_watch "$k" 77 v1.349.4 )
+check "the smoke watcher sends the CircleCI link of this run once while it runs, then the result" "1|1|1" \
+  "$(grep -c 'Watch them at https://app.circleci.com/pipelines/github/mozilla/fxa/8\.' "$tmp/$k.queue")|$(grep -c 'Watch them at' "$tmp/$k.queue")|$(grep -c 'ended: completed success' "$tmp/$k.queue")"
 exit $fail

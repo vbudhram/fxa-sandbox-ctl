@@ -360,9 +360,9 @@ _ask_release() {
   if [ "$action" = smoke ]; then
     # The host follows the run, and the agent hears its result with the CircleCI failures (session_smoke_watch).
     touch "${SESSION_DIR}/${key}.watch-${id}"
-    [ -n "${_ASKS_NO_JOB:-}" ] || nohup "${SCRIPT_DIR:-.}/fxa-sandbox-ctl" --backend gce session smoke-watch "$key" "$id" \
+    [ -n "${_ASKS_NO_JOB:-}" ] || nohup "${SCRIPT_DIR:-.}/fxa-sandbox-ctl" --backend gce session smoke-watch "$key" "$id" "$(_ask_release_get "$line" tag)" \
       >> "${SESSION_DIR}/${key}.asks.log" 2>&1 < /dev/null &
-    echo "done: started ${url}. The host follows it and tells you its result."; return 0
+    echo "done: started ${url}. Give the engineer this link to watch it. The host sends the CircleCI link when the tests start, and the result when they end."; return 0
   fi
   _ask_release_dry "$line" || { echo "done: started ${url}"; return 0; }
   for i in $(seq 30); do
@@ -740,9 +740,17 @@ _hw_run() {
 
 # session_smoke_watch <key> <run id>   Wait for a smoke run on the team's repo (up to 75 min), then queue one host note
 # with its result and its CircleCI workflow links: the turn that sends it adds the failed tests (circleci_digests).
+# _circleci_pipeline <slug> <jq filter on a pipeline>   The number of the newest CircleCI pipeline that matches, or nothing.
+_circleci_pipeline() {
+  local t; t="$(circleci_token)"; [ -n "$t" ] || return 0
+  _circleci_get "$t" "https://circleci.com/api/v2/project/gh/${1}/pipeline" | jq -r "[.items[]? | select($2)][0].number // empty" 2>/dev/null || true
+}
+
 session_smoke_watch() {
-  local key="$1" id="$2" slug="${PIPE_REPO_SLUG:-mozilla/fxa}" w="${SESSION_DIR}/${1}.watch-${2}" st="" i="" log="" num="" pid="" wfs="" t="" links=""
+  local key="$1" id="$2" tag="${3:-}" slug="${PIPE_REPO_SLUG:-mozilla/fxa}" w="${SESSION_DIR}/${1}.watch-${2}" st="" i="" log="" num="" pid="" wfs="" t="" links="" since
   [[ "$id" =~ ^[0-9]+$ ]] || return 1
+  [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-rc[0-9]+)?$ ]] || tag=""
+  since="$(date -u -d "@$(( $(date +%s) - 120 ))" +%Y-%m-%dT%H:%M:%S 2>/dev/null || date -u -r "$(( $(date +%s) - 120 ))" +%Y-%m-%dT%H:%M:%S)"
   trap "[ ! -e '${w}' ] || { rm -f '${w}'; asks_role '${key}' 0 host queued; printf '(Host: the host stopped following the smoke run https://github.com/%s/actions/runs/%s before it ended. Tell the engineer, with the link.)\n\n' '${slug}' '${id}' >> '${SESSION_DIR}/${key}.queue'; }" EXIT
   local GH_TOKEN=""; export GH_TOKEN
   for i in $(seq 150); do
@@ -750,11 +758,17 @@ session_smoke_watch() {
     GH_TOKEN="$(github_app_token 2>/dev/null)" || GH_TOKEN=""
     st="$(gh api "repos/${slug}/actions/runs/${id}" --jq '"\(.status) \(.conclusion)"' 2>/dev/null || true)"
     [ "${st%% *}" = completed ] && break
+    # The workflow's log shows the CircleCI link only at its end: find the pipeline it started, and say it once.
+    if [ -z "$num" ] && [ -n "$tag" ]; then
+      num="$(_circleci_pipeline "$slug" ".trigger.type == \"api\" and .vcs.tag == \"${tag}\" and .created_at >= \"${since}\"")"
+      [ -z "$num" ] || { asks_role "$key" 0 host queued
+        printf '(Host: the smoke tests for %s run now. Watch them at https://app.circleci.com/pipelines/github/%s/%s. Give the engineer this link in one line; the host sends the result when they end.)\n\n' "$tag" "$slug" "$num" >> "${SESSION_DIR}/${key}.queue"; }
+    fi
     sleep 30
   done
   # The workflow prints "Pipeline: https://app.circleci.com/pipelines/github/<repo>/<n>" in its log.
   log="$(gh api "repos/${slug}/actions/runs/${id}/jobs" --jq '.jobs[0].id // empty' 2>/dev/null | head -1)"
-  [ -z "$log" ] || num="$(gh api "repos/${slug}/actions/jobs/${log}/logs" 2>/dev/null | grep -oE "app\.circleci\.com/pipelines/github/${slug}/[0-9]+" | head -1 | sed 's#.*/##')"
+  [ -z "$log" ] || [ -n "$num" ] || num="$(gh api "repos/${slug}/actions/jobs/${log}/logs" 2>/dev/null | grep -oE "app\.circleci\.com/pipelines/github/${slug}/[0-9]+" | head -1 | sed 's#.*/##')"
   t="$(circleci_token)"
   if [ -n "${num:-}" ] && [ -n "$t" ]; then
     pid="$(_circleci_get "$t" "https://circleci.com/api/v2/project/gh/${slug}/pipeline/${num}" | jq -r '.id // empty' 2>/dev/null || true)"
@@ -782,7 +796,7 @@ _chain_note() {
   jq -nc --arg k "$1" --arg o "$2" '{at: now, key: $k, asked_by: "host", admin: false, ask: "release chain", result: $o}' >> "${SESSION_DIR}/${1}.host-actions.jsonl"
   _session_history_add "$1" action "Host: release chain: $2"
   asks_role "$1" 0 host queued
-  printf '(Host: the point release chain: %s Tell the engineer in one line.)\n\n' "$2" >> "${SESSION_DIR}/${1}.queue"
+  printf '(Host: the point release chain: %s Tell the engineer in one line, with each link.)\n\n' "$2" >> "${SESSION_DIR}/${1}.queue"
 }
 
 # session_release_chain <key> <N> <sha> <pr url> <who>   The host job after a point PR, on the team admin's one tap:
@@ -826,10 +840,16 @@ session_release_chain() {
   [ -n "$id" ] || { rm -f "$w"; _chain_note "$key" "the dry run ${p_url} passed, but the real run did not start: ${out}"; return 0; }
   _chain_note "$key" "CI passed, and the dry run ${p_url} planned ${sha:0:12} with no flagged PR. The host started the real run for ${who}: https://github.com/${slug}/actions/runs/${id}. It tags, builds and deploys to stage."
   # The tag, the build and the stage wait take about 30 minutes: 2 hours at most.
+  local build=""
   for i in $(seq 120); do
     touch "$w"; GH_TOKEN="$(github_app_token 2>/dev/null)" || GH_TOKEN=""
     st="$(gh api "repos/${slug}/actions/runs/${id}" --jq '"\(.status) \(.conclusion)"' 2>/dev/null || true)"
     [ "${st%% *}" = completed ] && break
+    # The tag starts a CircleCI build of the commit: say its link once, while it runs.
+    if [ -z "$build" ]; then
+      build="$(_circleci_pipeline "$slug" ".trigger.type == \"webhook\" and .vcs.revision == \"${sha}\" and .vcs.tag != null")"
+      [ -z "$build" ] || _chain_note "$key" "the tag is pushed, and CircleCI builds it. Watch it at https://app.circleci.com/pipelines/github/${slug}/${build}, and the release run at https://github.com/${slug}/actions/runs/${id}."
+    fi
     sleep 60
   done
   [ "$st" = "completed success" ] || { rm -f "$w"; _chain_note "$key" "the real run https://github.com/${slug}/actions/runs/${id} ended ${st:-unknown, after 2 hours}, so the host stopped before the smoke tests."; return 0; }
