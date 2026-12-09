@@ -3586,6 +3586,7 @@ cmd_session() {
     # The job that runs the agent's host: lines (lib/asks.sh); asks_take starts it.
     asks) _session_key "${2:-}" && session_asks "$2" ;;
     smoke-watch) _session_key "${2:-}" && session_smoke_watch "$2" "${3:-}" ;;
+    release-chain) _session_key "${2:-}" && session_release_chain "$2" "${3:-}" "${4:-}" "${5:-}" "${6:-}" ;;
     # ask-check <admin 1|0> <who> <host: line>   The checks an ask passes before it runs, with no side effect.
     ask-check) asks_gate "${2:-0}" "${3:-}" "${4:-}" && echo ok ;;
     # confirm <key> <nonce> <sha> allow|deny <name> [--admin]   A tap on a host action card. The bot passes --admin only for a team admin.

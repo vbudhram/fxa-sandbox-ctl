@@ -257,4 +257,31 @@ check "an admin's tap on a smoke card dispatches the smoke workflow once, with n
 check "the watcher queues the result with the failed workflow first, as a host turn, and drops its mark" \
   "1|- stage_smoke: failed https://app.circleci.com/pipelines/github/mozilla/fxa/1229/workflows/w-bad|0|host|0" \
   "$(grep -c 'runs/77 ended: completed failure' "$tmp/$k.queue")|$(grep -m1 '^- ' "$tmp/$k.queue")|$(session_get "$k" q_admin)|$(session_get "$k" q_asker)|$(ls "$tmp/$k".watch-* 2>/dev/null | grep -c .)"
+
+# The release chain after a point PR: CI, the dry run, the real run as the tapper, then the smoke tests.
+S=0c8976e40f93c55462a37854c9d4432a8917ab60 PR=https://github.com/mozilla/fxa/pull/9
+chain() { ( gh() { case "$*" in "pr view"*) echo "${HEADSHA:-$S} ${CI:-pass}" ;; *) PLAN_EXTRA="- Commit: \`${PLANSHA:-$S}\` (train)
+${FLAG:-}
+" rgh "$@" ;; esac; }
+  sleep() { :; }; _ask_point_tag() { echo v1.349.5; }; _ASKS_NO_JOB=1 session_release_chain "$k" 349 "$S" "$PR" Ana ) > /dev/null 2>&1; }
+new; : > "$tmp/gh"; : > "$tmp/$k.queue"; touch "$tmp/$k.watch-chain"; chain
+check "a green PR with a matching plan runs the dry run, the real run as the tapper, then the smoke tests, with no card" \
+  "3|1|1|1|0|0|2|1" \
+  "$(grep -c dispatches "$tmp/gh")|$(grep -c 'release-stage.yml/dispatches.*inputs\[dry_run\]=false.*inputs\[requested_by\]=Ana' "$tmp/gh")|$(grep -c 'smoke-stage.yml/dispatches.*inputs\[tag\]=v1.349.5' "$tmp/gh")|$(grep -c 'started the real run for Ana' "$tmp/$k.queue")|$(ls "$tmp/$k".confirm-* 2>/dev/null | grep -c .)|$(ls "$tmp/$k.watch-chain" 2>/dev/null | grep -c .)|$(grep -c '^(Host: the point release chain' "$tmp/$k.queue")|$(jq -s '[.[] | select(.tapped_by == "release chain")] | length' "$tmp/$k.host-actions.jsonl")"
+new; : > "$tmp/gh"; : > "$tmp/$k.queue"; FLAG='- Flagged: #351 (CircleCI red) (flagged=351)' chain
+c="$(ls "$tmp/$k".confirm-* 2>/dev/null | head -1)"
+check "a plan that flags a PR stops before the real run and shows the real-run card" \
+  "1|release train=349 sha=${S} dry_run=false flagged=351|1" \
+  "$(grep -c dispatches "$tmp/gh")|$(jq -r .ask "$c")|$(grep -c 'it flagged PRs 351' "$tmp/$k.queue")"
+new; : > "$tmp/gh"; : > "$tmp/$k.queue"; PLANSHA=1111111111111111111111111111111111111111 chain
+check "a plan of another commit stops before the real run" "1|1" "$(grep -c dispatches "$tmp/gh")|$(grep -c 'is not the PR head' "$tmp/$k.queue")"
+new; : > "$tmp/gh"; : > "$tmp/$k.queue"; CI=fail chain
+check "red CI stops the chain before any run" "0|1" "$(grep -c dispatches "$tmp/gh")|$(grep -c 'CI failed on' "$tmp/$k.queue")"
+new; : > "$tmp/gh"; : > "$tmp/$k.queue"; HEADSHA=2222222222222222222222222222222222222222 chain
+check "a PR that moved stops the chain and names the new head" "0|1" "$(grep -c dispatches "$tmp/gh")|$(grep -c 'sha=2222222222222222222222222222222222222222 dry_run=true' "$tmp/$k.queue")"
+new; : > "$tmp/$k.queue"; touch "$tmp/$k.watch-chain"
+( touch() { exit 3; }; session_release_chain "$k" 349 "$S" "$PR" Ana ) > /dev/null 2>&1
+check "a chain that dies tells the agent" "1|0" "$(grep -c 'stopped by itself' "$tmp/$k.queue")|$(ls "$tmp/$k.watch-chain" 2>/dev/null | grep -c .)"
+check "the CI word: pending, failed, passed, none" "run|fail|pass|none" \
+  "$(jq -r "$_ASKS_CI_JQ" <<< '{"statusCheckRollup":[{"__typename":"CheckRun","status":"IN_PROGRESS","conclusion":""},{"__typename":"StatusContext","state":"SUCCESS"}]}')|$(jq -r "$_ASKS_CI_JQ" <<< '{"statusCheckRollup":[{"__typename":"CheckRun","status":"COMPLETED","conclusion":"FAILURE"},{"__typename":"StatusContext","state":"PENDING"}]}')|$(jq -r "$_ASKS_CI_JQ" <<< '{"statusCheckRollup":[{"__typename":"CheckRun","status":"COMPLETED","conclusion":"SKIPPED"},{"__typename":"StatusContext","state":"SUCCESS"}]}')|$(jq -r "$_ASKS_CI_JQ" <<< '{"statusCheckRollup":[]}')"
 exit $fail

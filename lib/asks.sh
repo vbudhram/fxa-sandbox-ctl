@@ -37,6 +37,14 @@ asks_take() {
   return 0
 }
 
+# _ask_run <cmd...>   The last 3 lines of an ask, as one line. Through a file, not a pipe: a job that the ask
+# starts in the background can keep a pipe open, and the bot's confirm then waits until its timeout.
+_ask_run() {
+  local t; t="$(mktemp)"
+  "$@" > "$t" 2>&1 < /dev/null || true
+  tail -3 "$t" | tr '\n' ' ' | sed 's/ *$//'; rm -f "$t"
+}
+
 # session_asks <key>   The asks job: run each waiting ask, log who asked, and queue one host note with the
 # results for the agent's next turn. One job at a time; a second start leaves the work to the first.
 session_asks() {
@@ -54,11 +62,11 @@ session_asks() {
           # Refused only for the role or the words: a team admin's tap on a card can allow it.
           # A refusal is a result: || true, or pipefail ends the job with its lock held.
           # A release dry run writes nothing, so it runs for anyone who can steer; a real one always needs a tap.
-          if _ask_release_dry "$line"; then out="$(_ask_one "$key" "$adm" "$who" "$line" 2>&1 < /dev/null | tail -3 | tr '\n' ' ' | sed 's/ *$//')" || true
+          if _ask_release_dry "$line"; then out="$(_ask_run _ask_one "$key" "$adm" "$who" "$line")"
           elif [ "$adm" = 1 ] && asks_gate 1 "$who" "$line" >/dev/null 2>&1 && _asks_words "$key" "$turn" "$line"; then
-            out="$(_ask_one "$key" 1 "$who" "$line" 2>&1 < /dev/null | tail -3 | tr '\n' ' ' | sed 's/ *$//')" || true
-          elif asks_gate 1 "$who" "$line" >/dev/null 2>&1; then out="$(_asks_card "$key" "$who" "$line" 2>&1 < /dev/null | tail -3 | tr '\n' ' ' | sed 's/ *$//')" || true
-          else out="$(_ask_one "$key" "$adm" "$who" "$line" 2>&1 < /dev/null | tail -3 | tr '\n' ' ' | sed 's/ *$//')" || true; fi
+            out="$(_ask_run _ask_one "$key" 1 "$who" "$line")"
+          elif asks_gate 1 "$who" "$line" >/dev/null 2>&1; then out="$(_ask_run _asks_card "$key" "$who" "$line")"
+          else out="$(_ask_run _ask_one "$key" "$adm" "$who" "$line")"; fi
         fi
         jq -nc --arg k "$key" --arg w "$who" --arg a "$line" --arg o "$out" --argjson adm "$adm" \
           '{at: now, key: $k, asked_by: $w, admin: ($adm == 1), ask: $a, result: $o}' >> "${SESSION_DIR}/${key}.host-actions.jsonl"
@@ -152,7 +160,7 @@ _ask_one() {
     add-repo) _ask_repo "$key" "${rest%% *}" ;;
     investigate) inv_ask "${rest%% *}" "$key" "$3" ;;
     release|smoke) _ask_release "$key" "$4" "$3" ;;
-    point) _ask_point "$4" "$3" ;;
+    point) _ask_point "$4" "$3" "$key" ;;
     jira-comment) _ask_jira_comment "$key" "${rest%% *}" ;;
     *) _ask_gh "$key" "$action" $rest ;;
   esac
@@ -384,9 +392,12 @@ _ask_release() {
     fl="$(sed -n 's/^- Flagged:.*(flagged=\([0-9,]*\))$/\1/p' "${dir}/.fxa-release-plan.md" | head -1)"
     train="$(_ask_release_get "$line" train)"
     real="release${train:+ train=${train}} sha=${sha} dry_run=false${fl:+ flagged=${fl}}"
+    # The chain decides on the plan itself, and shows this card only when it stops.
+    [ -z "${_ASKS_CHAIN:-}" ] || { rm -rf "$dir"; echo "plan: success ${sha:-none} ${fl:-none} ${url}"; return 0; }
     [ -z "$sha" ] || card="$(_asks_card "$key" "$who" "$real" 2>&1 | tail -1)" || true
   fi
   rm -rf "$dir"
+  [ -z "${_ASKS_CHAIN:-}" ] || { echo "plan: ${st#* } none none ${url}"; return 0; }
   echo "done: the plan ran (${st#* }): ${url}. Read /workspace/.fxa-release-plan.md and show it.${card:+ For the real run: ${card}}"
 }
 
@@ -437,43 +448,61 @@ _ask_point_plan() {
   echo "${root} ${train} v1.${train}.$((max + 1)) ${head}${fulls}"
 }
 
-# _ask_point_target <line>   What a point card acts on. A train that moves before the tap makes the card refuse.
-_ask_point_target() {
-  local p root train tag head c s=""
-  p="$(_ask_point_plan "$1")" || { echo "$p"; return 1; }
-  read -r root train tag head _ <<< "$p"
-  for c in $(cut -d' ' -f5- <<< "$p"); do s="${s} ${c:0:12}"; done
-  echo "${PIPE_REPO_SLUG} point/${tag} from train-${train} at ${head:0:12}:${s}"
+# _ask_point_picks <root> <N> <head> <sha>...   Each cherry-pick as a local commit (nothing leaves the host).
+# Prints "pick <commit>" and "skip <sha>" lines; on a conflict, the refusal with the commits that likely fill the gap.
+_ask_point_picks() {
+  local root="$1" train="$2" parent="$3" c tree files miss
+  shift 3
+  for c in "$@"; do
+    if ! tree="$(git -C "$root" merge-tree --write-tree --no-messages --name-only --merge-base="${c}^" "$parent" "$c" 2>/dev/null)"; then
+      files="$(sed -n '2,$p' <<< "$tree" | sed '/^$/,$d' | head -5)"
+      # Commits behind it on main that change the same files and have no copy on the train, oldest first.
+      miss="$(git -C "$root" log --no-merges --cherry-pick --right-only --format='%H %s' -n 5 "refs/remotes/origin/train-${train}...${c}^" -- $files 2>/dev/null \
+        | grep -v -F -f <(printf '%s\n' "$@") | sed -E 's/^([0-9a-f]{12})[0-9a-f]* /\1 /' | sed '1!G;h;$!d' | cut -c1-90 | paste -sd';' - | sed 's/;/; /g' || true)"
+      echo "refused: ${c:0:12} conflicts with train-${train} in $(paste -sd, - <<< "$files" | sed 's/,/, /g'). Nothing was pushed.${miss:+ These commits on main change the same files and are not on the train: ${miss}. Add the ones it needs before it, and ask again;} Or uplift it by hand, or leave it out."
+      return 1
+    fi
+    tree="${tree%%$'\n'*}"
+    [ "$tree" != "$(git -C "$root" rev-parse "${parent}^{tree}")" ] || { echo "skip ${c:0:12}"; continue; }
+    local au msg
+    au="$(git -C "$root" log -1 --format='%an <%ae>' "$c")"
+    msg="$(git -C "$root" log -1 --format=%B "$c" | sed -e :a -e '/^\n*$/{$d;N;ba' -e '}')"$'\n\n'"(cherry picked from commit ${c})"
+    grep -qiE '\[bot\]' <<< "$au" || msg="${msg}"$'\n'"Co-authored-by: ${au}"
+    parent="$(git -C "$root" commit-tree "$tree" -p "$parent" -m "$msg")"
+    echo "pick ${parent}"
+  done
 }
 
-# _ask_point <line> <who>   Build the branch in a host worktree with no checkout, then push. A conflict stops it
+# _ask_point_target <line>   What a point card acts on. A train that moves before the tap makes the card refuse.
+# The cherry-picks are tried first, so a conflict refuses before a card is shown.
+_ask_point_target() {
+  local p root train tag head c s="" picks
+  p="$(_ask_point_plan "$1")" || { echo "$p"; return 1; }
+  read -r root train tag head _ <<< "$p"
+  picks="$(_ask_point_picks "$root" "$train" "$head" $(cut -d' ' -f5- <<< "$p"))" || { echo "$picks"; return 1; }
+  grep -q '^pick ' <<< "$picks" || { echo "refused: train-${train} already has every commit."; return 1; }
+  for c in $(cut -d' ' -f5- <<< "$p"); do s="${s} ${c:0:12}"; done
+  echo "${PIPE_REPO_SLUG} point/${tag} from train-${train} at ${head:0:12}:${s}, then its CI, the dry run and the stage release${PIPE_SMOKE_WORKFLOW:+ and the smoke tests}"
+}
+
+# _ask_point <line> <who> [key]   Build the branch in a host worktree with no checkout, then push. A conflict stops it
 # before any push. Not retried: a second push or PR create could double up, so a failure says what is left.
+# With the session key, the host then follows the PR to stage (session_release_chain): the one tap covers it.
 _ask_point() {
-  local p root train tag head c d parent tree msg au branch n=0 skip="" url body="" tok
+  local p root train tag head c d parent branch n=0 skip="" url body="" tok out key="${3:-}"
   p="$(_ask_point_plan "$1")" || { echo "$p"; return 1; }
   read -r root train tag head _ <<< "$p"
   branch="point/${tag}"
   github_app_enabled 2>/dev/null || { echo "refused: the GitHub App is not set up on this host."; return 1; }
+  # Pass 1: each cherry-pick as a local commit. Nothing leaves the host.
+  out="$(_ask_point_picks "$root" "$train" "$head" $(cut -d' ' -f5- <<< "$p"))" || { echo "$out"; return 1; }
+  local -a picks=()
+  while read -r c parent; do
+    if [ "$c" = pick ]; then picks+=("$parent"); else skip="${skip} ${parent}"; fi
+  done <<< "$out"
+  [ "${#picks[@]}" -gt 0 ] || { echo "refused: train-${train} already has every commit:${skip}."; return 1; }
   d="$(mktemp -d)/wt"
   git -C "$root" worktree add -q --no-checkout --detach "$d" "$head" >/dev/null 2>&1 || { echo "failed: the host could not make a worktree."; return 1; }
-  # Pass 1: each cherry-pick as a local commit. Nothing leaves the host.
-  local -a picks=()
-  parent="$head"
-  for c in $(cut -d' ' -f5- <<< "$p"); do
-    if ! tree="$(git -C "$d" merge-tree --write-tree --no-messages --name-only --merge-base="${c}^" "$parent" "$c" 2>/dev/null)"; then
-      git -C "$root" worktree remove --force "$d" >/dev/null 2>&1 || true; rmdir "${d%/wt}" 2>/dev/null || true
-      echo "refused: ${c:0:12} conflicts with train-${train} in $(sed -n '2,$p' <<< "$tree" | sed '/^$/,$d' | head -5 | paste -sd, - | sed 's/,/, /g'). Nothing was pushed. Uplift it by hand, or leave it out."
-      return 1
-    fi
-    tree="${tree%%$'\n'*}"
-    [ "$tree" != "$(git -C "$d" rev-parse "${parent}^{tree}")" ] || { skip="${skip} ${c:0:12}"; continue; }
-    au="$(git -C "$d" log -1 --format='%an <%ae>' "$c")"
-    msg="$(git -C "$d" log -1 --format=%B "$c" | sed -e :a -e '/^\n*$/{$d;N;ba' -e '}')"$'\n\n'"(cherry picked from commit ${c})"
-    grep -qiE '\[bot\]' <<< "$au" || msg="${msg}"$'\n'"Co-authored-by: ${au}"
-    parent="$(git -C "$d" commit-tree "$tree" -p "$parent" -m "$msg")"
-    picks+=("$parent")
-  done
-  [ "${#picks[@]}" -gt 0 ] || { git -C "$root" worktree remove --force "$d" >/dev/null 2>&1 || true; rmdir "${d%/wt}" 2>/dev/null || true; echo "refused: train-${train} already has every commit:${skip}."; return 1; }
   # Pass 2: the same commits, each signed by the App through the API.
   parent="$head"
   for c in "${picks[@]}"; do
@@ -489,6 +518,13 @@ _ask_point() {
   url="$(GH_TOKEN="$tok" command gh pr create -R "$PIPE_REPO_SLUG" --draft --base "train-${train}" --head "$branch" --title "chore(release): point release ${tag}" --body "$body" 2>/dev/null | tail -1)" \
     || url="$(GH_TOKEN="$tok" gh pr list -R "$PIPE_REPO_SLUG" --head "$branch" --base "train-${train}" --state open --json url -q '.[0].url' 2>/dev/null || true)"
   [ -n "$url" ] || { echo "failed: pushed ${n} commit(s) to ${branch}, but GitHub refused the PR into train-${train}."; return 1; }
+  if [ -n "$key" ] && [ -z "${_ASKS_NO_JOB:-}" ]; then
+    touch "${SESSION_DIR}/${key}.watch-chain"
+    nohup "${SCRIPT_DIR:-.}/fxa-sandbox-ctl" --backend gce session release-chain "$key" "$train" "$parent" "$url" "${2:-someone}" \
+      >> "${SESSION_DIR}/${key}.asks.log" 2>&1 < /dev/null &
+    echo "done: pushed ${n} commit(s) to ${branch} and opened ${url} (draft) into train-${train}.${skip:+ Skipped, already on the train:${skip}.} The host now follows it: CI, the dry run, the release to stage${PIPE_SMOKE_WORKFLOW:+ and the smoke tests}. It tells you each step. Do not write release or smoke host lines for it."
+    return 0
+  fi
   echo "done: pushed ${n} commit(s) to ${branch} and opened ${url} (draft) into train-${train}.${skip:+ Skipped, already on the train:${skip}.} When its CI is green, plan with 'host: release train=${train} sha=${parent} dry_run=true'."
 }
 
@@ -598,7 +634,7 @@ asks_confirm() {
     out="refused: the card changed after it was shown, so nothing ran."
   elif [ "$verdict" != allow ]; then out="denied by ${name}: it did not run."
   elif [ "$(_asks_target "$key" "$line" 2>/dev/null)" != "$target" ]; then out="refused: ${target} changed on GitHub after the card was shown, so nothing ran."
-  else out="$(_ask_one "$key" 1 "$name" "$line" 2>&1 < /dev/null | tail -3 | tr '\n' ' ' | sed 's/ *$//')" || true; fi
+  else out="$(_ask_run _ask_one "$key" 1 "$name" "$line")"; fi
   jq -nc --arg k "$key" --arg w "$(jq -r .who <<< "$rec")" --arg by "$name" --arg a "$line" --arg o "$out" --argjson adm "$([ "$adm" = 1 ] && echo true || echo false)" \
     '{at: now, key: $k, asked_by: $w, tapped_by: $by, admin: $adm, ask: $a, result: $o}' >> "${SESSION_DIR}/${key}.host-actions.jsonl"
   _session_history_add "$key" action "Host: ${line}: ${out} (card tapped by ${name})"
@@ -707,6 +743,7 @@ _hw_run() {
 session_smoke_watch() {
   local key="$1" id="$2" slug="${PIPE_REPO_SLUG:-mozilla/fxa}" w="${SESSION_DIR}/${1}.watch-${2}" st="" i="" log="" num="" pid="" wfs="" t="" links=""
   [[ "$id" =~ ^[0-9]+$ ]] || return 1
+  trap "[ ! -e '${w}' ] || { rm -f '${w}'; asks_role '${key}' 0 host queued; printf '(Host: the host stopped following the smoke run https://github.com/%s/actions/runs/%s before it ended. Tell the engineer, with the link.)\n\n' '${slug}' '${id}' >> '${SESSION_DIR}/${key}.queue'; }" EXIT
   local GH_TOKEN=""; export GH_TOKEN
   for i in $(seq 150); do
     # An App token lasts an hour: a new one each poll.
@@ -730,4 +767,83 @@ session_smoke_watch() {
   printf '(Host: the smoke run https://github.com/%s/actions/runs/%s ended: %s. Its CircleCI workflows, failed first:\n%s\nTell the engineer the result: for a failure, each failed test and its link.)\n\n' \
     "$slug" "$id" "${st:-unknown, after 75 minutes}" "$links" >> "${SESSION_DIR}/${key}.queue"
   rm -f "$w"
+}
+
+# The PR's checks as one word: pass, fail, run, or none.
+read -r -d '' _ASKS_CI_JQ <<'JQ' || true
+[.statusCheckRollup[]? | if .__typename == "CheckRun" then (if .status == "COMPLETED" then .conclusion else "RUN" end) else .state end] as $c
+| if ($c | length) == 0 then "none"
+  elif any($c[]; . == "FAILURE" or . == "TIMED_OUT" or . == "ERROR" or . == "CANCELLED" or . == "ACTION_REQUIRED" or . == "STARTUP_FAILURE") then "fail"
+  elif any($c[]; . == "SUCCESS" or . == "NEUTRAL" or . == "SKIPPED" | not) then "run" else "pass" end
+JQ
+
+# _chain_note <key> <text>   One host note for the agent's next turn, and a row in the host-actions log.
+_chain_note() {
+  jq -nc --arg k "$1" --arg o "$2" '{at: now, key: $k, asked_by: "host", admin: false, ask: "release chain", result: $o}' >> "${SESSION_DIR}/${1}.host-actions.jsonl"
+  _session_history_add "$1" action "Host: release chain: $2"
+  asks_role "$1" 0 host queued
+  printf '(Host: the point release chain: %s Tell the engineer in one line.)\n\n' "$2" >> "${SESSION_DIR}/${1}.queue"
+}
+
+# session_release_chain <key> <N> <sha> <pr url> <who>   The host job after a point PR, on the team admin's one tap:
+# wait for the PR's CI, run the dry run, and when the plan is this sha with no flagged PR, the real run as <who>,
+# then the smoke tests. Any other result stops it with a note, or with the real-run card for a tap.
+session_release_chain() {
+  local key="$1" train="$2" sha="$3" pr="$4" who="${5:-someone}" slug="${PIPE_REPO_SLUG:-mozilla/fxa}" w="${SESSION_DIR}/${1}.watch-chain"
+  local i got="" out="" p_st="" p_sha="" p_fl="" p_url="" id="" st="" tag=""
+  [[ "$train" =~ ^[1-9][0-9]{0,4}$ && "$sha" =~ ^[0-9a-f]{40}$ && "$pr" =~ ^https://github\.com/[^/]+/[^/]+/pull/[0-9]+$ ]] || { rm -f "$w"; return 1; }
+  # A job that dies says so, not silence: the EXIT trap tells the agent unless the chain ended on purpose.
+  # The values are checked above, and the trap runs after this function's locals are gone: expand them now.
+  trap "[ ! -e '${w}' ] || { rm -f '${w}'; _chain_note '${key}' 'the host job stopped by itself before the end. Check ${pr} and the release runs.'; }" EXIT
+  local GH_TOKEN=""; export GH_TOKEN
+  for i in $(seq 180); do
+    touch "$w"; GH_TOKEN="$(github_app_token 2>/dev/null)" || GH_TOKEN=""
+    got="$(gh pr view "$pr" --json headRefOid,statusCheckRollup --jq "\"\(.headRefOid) \" + (${_ASKS_CI_JQ})" 2>/dev/null || true)"
+    [ -z "$got" ] || [ "${got%% *}" = "$sha" ] || { rm -f "$w"; _chain_note "$key" "${pr} changed after the host opened it, so the host stopped. Plan it with 'host: release train=${train} sha=${got%% *} dry_run=true'."; return 0; }
+    case "${got#* }" in
+      pass) break ;;
+      fail) rm -f "$w"; _chain_note "$key" "CI failed on ${pr}, so the host stopped. Look at ${pr}/checks; when it is green, plan with 'host: release train=${train} sha=${sha} dry_run=true'."; return 0 ;;
+    esac
+    [ "$i" = 180 ] && { rm -f "$w"; _chain_note "$key" "CI on ${pr} did not finish in 3 hours, so the host stopped. When it is green, plan with 'host: release train=${train} sha=${sha} dry_run=true'."; return 0; }
+    sleep 60
+  done
+  touch "$w"
+  out="$(_ASKS_CHAIN=1 _ask_run _ask_release "$key" "release train=${train} sha=${sha} dry_run=true" "$who")"
+  read -r _ p_st p_sha p_fl p_url <<< "$out"
+  if [[ "$out" != plan:* ]]; then rm -f "$w"; _chain_note "$key" "CI passed, but the dry run did not give a plan: ${out}"; return 0; fi
+  if [ "$p_st" != success ] || [ "$p_sha" != "$sha" ] || [ "$p_fl" != none ]; then
+    rm -f "$w"
+    if [ "$p_st" = success ] && [ "$p_sha" != none ]; then
+      out="$(_ask_run _asks_card "$key" "$who" "release train=${train} sha=${p_sha} dry_run=false$([ "$p_fl" = none ] || echo " flagged=${p_fl}")")"
+      _chain_note "$key" "CI passed and the dry run ${p_url} passed, but $([ "$p_sha" != "$sha" ] && echo "its commit ${p_sha:0:12} is not the PR head ${sha:0:12}" || echo "it flagged PRs ${p_fl}"), so the host did not start the real run. Read /workspace/.fxa-release-plan.md and show it. ${out}"
+    else _chain_note "$key" "CI passed, but the dry run ${p_url} ended ${p_st}, so the host stopped. Read /workspace/.fxa-release-plan.md and show the reason."; fi
+    return 0
+  fi
+  out="$(_ask_run _ask_release "$key" "release train=${train} sha=${sha} dry_run=false" "$who")"
+  id="$(grep -oE 'actions/runs/[0-9]+' <<< "$out" | head -1 | sed 's#.*/##' || true)"
+  jq -nc --arg k "$key" --arg w "$who" --arg a "release train=${train} sha=${sha} dry_run=false" --arg o "$out" \
+    '{at: now, key: $k, asked_by: $w, tapped_by: "release chain", admin: true, ask: $a, result: $o}' >> "${SESSION_DIR}/${key}.host-actions.jsonl"
+  [ -n "$id" ] || { rm -f "$w"; _chain_note "$key" "the dry run ${p_url} passed, but the real run did not start: ${out}"; return 0; }
+  _chain_note "$key" "CI passed, and the dry run ${p_url} planned ${sha:0:12} with no flagged PR. The host started the real run for ${who}: https://github.com/${slug}/actions/runs/${id}. It tags, builds and deploys to stage."
+  # The tag, the build and the stage wait take about 30 minutes: 2 hours at most.
+  for i in $(seq 120); do
+    touch "$w"; GH_TOKEN="$(github_app_token 2>/dev/null)" || GH_TOKEN=""
+    st="$(gh api "repos/${slug}/actions/runs/${id}" --jq '"\(.status) \(.conclusion)"' 2>/dev/null || true)"
+    [ "${st%% *}" = completed ] && break
+    sleep 60
+  done
+  [ "$st" = "completed success" ] || { rm -f "$w"; _chain_note "$key" "the real run https://github.com/${slug}/actions/runs/${id} ended ${st:-unknown, after 2 hours}, so the host stopped before the smoke tests."; return 0; }
+  tag="$(_ask_point_tag "$train" "$sha")"
+  if [ -z "${PIPE_SMOKE_WORKFLOW:-}" ] || [ -z "$tag" ]; then
+    rm -f "$w"; _chain_note "$key" "the real run https://github.com/${slug}/actions/runs/${id} passed: ${tag:-the tag} is on stage.${PIPE_SMOKE_WORKFLOW:+ The host found no tag on ${sha:0:12}, so it did not start the smoke tests.}"; return 0
+  fi
+  out="$(_ask_run _ask_release "$key" "smoke tag=${tag}" "$who")"
+  rm -f "$w"
+  _chain_note "$key" "the real run https://github.com/${slug}/actions/runs/${id} passed: ${tag} is on stage. Smoke tests: ${out}"
+}
+
+# _ask_point_tag <N> <sha>   The v1.N.P tag on a commit, or nothing.
+_ask_point_tag() {
+  local root; root="$(worktree_repo_root 2>/dev/null)" || return 0
+  _retry git -C "$root" ls-remote --tags origin "refs/tags/v1.${1}.*" 2>/dev/null | awk -v s="$2" '$1 == s { sub(/.*refs\/tags\//, "", $2); sub(/\^\{\}$/, "", $2); print $2; exit }' || true
 }
