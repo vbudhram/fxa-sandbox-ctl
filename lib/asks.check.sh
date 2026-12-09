@@ -260,7 +260,7 @@ check "the watcher queues the result with the failed workflow first, as a host t
 
 # The release chain after a point PR: CI, the dry run, the real run as the tapper, then the smoke tests.
 S=0c8976e40f93c55462a37854c9d4432a8917ab60 PR=https://github.com/mozilla/fxa/pull/9
-chain() { ( gh() { case "$*" in "pr view"*) echo "${HEADSHA:-$S} ${CI:-pass}" ;; *) PLAN_EXTRA="- Commit: \`${PLANSHA:-$S}\` (train)
+chain() { ( gh() { case "$*" in "pr view"*) echo "${HEADSHA:-$S} ${CHECKS:-pass}" ;; *) PLAN_EXTRA="- Commit: \`${PLANSHA:-$S}\` (train)
 ${FLAG:-}
 " rgh "$@" ;; esac; }
   sleep() { :; }; _ask_point_tag() { echo v1.349.5; }; _ASKS_NO_JOB=1 session_release_chain "$k" 349 "$S" "$PR" Ana ) > /dev/null 2>&1; }
@@ -275,7 +275,7 @@ check "a plan that flags a PR stops before the real run and shows the real-run c
   "$(grep -c dispatches "$tmp/gh")|$(jq -r .ask "$c")|$(grep -c 'it flagged PRs 351' "$tmp/$k.queue")"
 new; : > "$tmp/gh"; : > "$tmp/$k.queue"; PLANSHA=1111111111111111111111111111111111111111 chain
 check "a plan of another commit stops before the real run" "1|1" "$(grep -c dispatches "$tmp/gh")|$(grep -c 'is not the PR head' "$tmp/$k.queue")"
-new; : > "$tmp/gh"; : > "$tmp/$k.queue"; CI=fail chain
+new; : > "$tmp/gh"; : > "$tmp/$k.queue"; CHECKS=fail chain
 check "red CI stops the chain before any run" "0|1" "$(grep -c dispatches "$tmp/gh")|$(grep -c 'CI failed on' "$tmp/$k.queue")"
 new; : > "$tmp/gh"; : > "$tmp/$k.queue"; HEADSHA=2222222222222222222222222222222222222222 chain
 check "a PR that moved stops the chain and names the new head" "0|1" "$(grep -c dispatches "$tmp/gh")|$(grep -c 'sha=2222222222222222222222222222222222222222 dry_run=true' "$tmp/$k.queue")"
