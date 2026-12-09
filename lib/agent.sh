@@ -473,6 +473,12 @@ _profile_guide_trees() {
 # _gce_pin_runner_tree <name> <slot>
 #   Fetch the slot's HEAD by sha into the runner and check it out on the branch.
 #   GitHub serves any reachable sha, so this works before the branch is pushed.
+# The last 3 release trains and their v1.N.* tags, fetched while the read token is on the runner: the agent cannot fetch
+# them later, and a point release needs to see what a train already has. Runs in the tree, as the agent.
+_PIN_TRAINS_SH='t="$(git ls-remote --heads origin "train-*" | sed -n "s#.*refs/heads/train-\([0-9][0-9]*\)\$#\1#p" | sort -n | tail -3)"
+[ -z "$t" ] || git fetch --quiet --no-tags origin $(for n in $t; do echo "+refs/heads/train-$n:refs/remotes/origin/train-$n" "+refs/tags/v1.$n.*:refs/tags/v1.$n.*"; done) \
+  || echo "WARN: could not fetch the release trains" >&2'
+
 _gce_pin_runner_tree() {
   local name="$1" slot="$2" sha branch qbranch got
   # A session has no slot; it names the commit and branch itself.
@@ -535,14 +541,17 @@ _gce_pin_runner_tree() {
   # Between the checkout and the install, as root: the Node in the tree's .nvmrc, so an image older than it still
   # installs (03b-toolchain.sh's node_release, about 6 s when it differs). The checkout prints the old HEAD.
   local node_fn; node_fn="$(sed -n '/^node_release() {/,/^}/p' "${SANDBOX_ROOT}/packer/scripts/03b-toolchain.sh")"
-  local try pick
+  local try pick trains=""
+  # A team that releases gets its trains, but not an eval, which must not see past its base.
+  [ -z "${PIPE_RELEASE_WORKFLOW:-}" ] || [ "$slug" != "${PIPE_REPO_SLUG:-}" ] || [ "${FXA_PIN_HIDE:-}" = 1 ] || trains="
+    ${_PIN_TRAINS_SH}"
   for try in 1 2 3; do
   pick="export ${_RUNNER_GIT_ENV:-}; cd ${at} && old=\$(git rev-parse HEAD) && ${seturl}{ git cat-file -e ${sha}^{commit} 2>/dev/null || git fetch --quiet origin ${sha}; } && git checkout --quiet -B ${qbranch} ${sha}
     if [ -n '${base_sha}' ]; then
       { git cat-file -e ${base_sha}^{commit} 2>/dev/null || git fetch --quiet origin ${base_sha}; } && git update-ref refs/remotes/origin/${base} ${base_sha}
       # The prompts and diffs name origin/main; a repo on another base (master) gets it as an alias.
       [ '${base}' = main ] || git rev-parse -q --verify refs/remotes/origin/main >/dev/null || git update-ref refs/remotes/origin/main ${base_sha}
-    fi
+    fi${trains}
     # An eval (FXA_PIN_HIDE): no ref, reflog or fetch record that reaches past the base.
     if [ '${FXA_PIN_HIDE:-}' = 1 ]; then
       git symbolic-ref -d refs/remotes/origin/HEAD 2>/dev/null

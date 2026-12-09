@@ -101,6 +101,8 @@ _session_first_prompt() {
   flagged PRs with the reason for each. Do not write the real run yourself.${PIPE_SMOKE_WORKFLOW:+
   After stage runs the tag, 'host: smoke tag=<tag>' starts ${PIPE_SMOKE_WORKFLOW} after a tap. Add environment=production to test the tag that production runs.
   The host follows the run and sends you its result, with the CircleCI links and the failed tests: do not ask the engineer for them.}
+  Your clone has origin/train-<N> and the v1.<N>.* tags of the last 3 trains, as of the boot: check there which commits a
+  train already has, and its latest tag.
   For a point release of named commits ('a point release for train 350 with X Y Z'), write
   'host: point train=<N> commits=<sha>,<sha>' in the order given, with 12-character SHAs. After a team admin's tap, the host
   cherry-picks each one with -x onto point/<next tag> from train-<N>, one signed commit each, and opens a

@@ -55,6 +55,20 @@ git clone -q "$pub" "$tmp/runner"
 ( cd "$tmp/runner" && git remote set-url origin "$priv" && { git cat-file -e "${ps}^{commit}" 2>/dev/null || git fetch --quiet origin "$ps"; } ) 2>/dev/null
 check "on a clone of the public repo, the fork's commit arrives after the set-url" "commit" "$(git -C "$tmp/runner" cat-file -t "$ps" 2>/dev/null)"
 
+# A team that releases: the pin fetches the last 3 trains and their tags, and nothing for an eval or another team.
+eval "_PIN_TRAINS_SH=$(sed -n "/^_PIN_TRAINS_SH='/,/'\$/p" "$here/agent.sh" | sed '1s/^_PIN_TRAINS_SH=//')"
+rel="$tmp/rel"; git init -q "$rel"; g -C "$rel" commit -q --allow-empty -m base
+for n in 9 10 11 12; do git -C "$rel" branch "train-$n"; g -C "$rel" tag -a -m t "v1.$n.0"; done
+git -C "$rel" tag v2.0.0; git clone -q "$rel" "$tmp/rel-runner" 2>/dev/null
+git -C "$tmp/rel-runner" tag -l | xargs git -C "$tmp/rel-runner" tag -d >/dev/null
+git -C "$tmp/rel-runner" for-each-ref --format='delete %(refname)' 'refs/remotes/origin/train-*' | git -C "$tmp/rel-runner" update-ref --stdin
+( cd "$tmp/rel-runner" && eval "$_PIN_TRAINS_SH" )
+check "the pin's train fetch takes the 3 newest trains by number and their tags only" "train-10 train-11 train-12|v1.10.0 v1.11.0 v1.12.0" \
+  "$(git -C "$tmp/rel-runner" for-each-ref --format='%(refname:lstrip=3)' 'refs/remotes/origin/train-*' | sort -t- -k2 -n | paste -sd' ' -)|$(git -C "$tmp/rel-runner" tag -l | sort -t. -k2 -n | paste -sd' ' -)"
+pin main; check "a team with a release workflow fetches its trains in the pin" "1" "$(PIPE_RELEASE_WORKFLOW=r.yml pin main; grep -c 'refs/heads/train-\$n:refs/remotes/origin/train-\$n' "$tmp/pin.cmd")"
+check "an eval, or a team with no release workflow, does not" "0|0" \
+  "$(PIPE_RELEASE_WORKFLOW=r.yml FXA_PIN_HIDE=1 pin main; grep -c 'refs/heads/train-' "$tmp/pin.cmd")|$(pin main; grep -c 'refs/heads/train-' "$tmp/pin.cmd")"
+
 # The libs content imports, from the Nx graph: transitive, with no npm packages and no content itself.
 pin main; mkdir -p "$tmp/w/packages/fxa-content-server" "$tmp/bin"
 echo '{"graph":{"nodes":{"fxa-content-server":{"data":{"root":"packages/fxa-content-server"}},"fxa-settings":{"data":{"root":"packages/fxa-settings"}},"shared-email":{"data":{"root":"libs/shared/email"}},"shared-log":{"data":{"root":"libs/shared/log"}},"shared-l10n":{"data":{"root":"libs/shared/l10n"}}},"dependencies":{"fxa-content-server":[{"target":"shared-email"},{"target":"npm:express"},{"target":"fxa-settings"}],"fxa-settings":[{"target":"shared-l10n"}],"shared-email":[{"target":"shared-log"}],"shared-log":[{"target":"shared-email"}]}}}' > "$tmp/graph.json"
