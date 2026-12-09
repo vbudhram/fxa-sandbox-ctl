@@ -143,6 +143,12 @@ session_set agent-thr1 handoff done
 jq '.last_activity = 0' "$tmp/agent-thr1.json" > "$tmp/x" && mv "$tmp/x" "$tmp/agent-thr1.json"
 _session_sh() { return 1; }
 check "with no run left it pauses" "paused agent-thr1" "$(session_idle_sweep 2>/dev/null | grep -v '^stopped ')"
+# A guard's last_activity write stays a number, and a string an older host wrote does not stop the sweep.
+session_set agent-thr1 last_activity 5
+check "session_set keeps last_activity a number" "number" "$(jq -r '.last_activity | type' "$tmp/agent-thr1.json")"
+session_set agent-thr1 state active handoff done bg_open 0
+jq '.last_activity = "1"' "$tmp/agent-thr1.json" > "$tmp/x" && mv "$tmp/x" "$tmp/agent-thr1.json"
+check "a string last_activity still pauses, with no error" "paused agent-thr1|" "$(session_idle_sweep 2>"$tmp/sweep-err" | grep -v '^stopped ')|$(cat "$tmp/sweep-err")"
 # A background subagent the last turn left running holds the pause off for 60 min; after that, it pauses.
 bg_sweep() { session_set agent-thr1 state active handoff done bg_open 1 turn_ended_at "$1"
   jq '.last_activity = 0' "$tmp/agent-thr1.json" > "$tmp/x" && mv "$tmp/x" "$tmp/agent-thr1.json"

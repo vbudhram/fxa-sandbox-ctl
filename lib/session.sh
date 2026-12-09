@@ -48,6 +48,8 @@ session_set() {
   local key="$1" f; f="$(_session_file "$key")"; shift
   local args=() filter='.last_activity = now'
   while [ $# -ge 2 ]; do
+    # last_activity is always now, a number: a value passed as --arg would store a string that the sweep cannot read.
+    [ "$1" = last_activity ] && { shift 2; continue; }
     args+=(--arg "k$#" "$1" --arg "v$#" "$2")
     if _tree_field "$1"; then filter="${filter} | .trees[${_TREE_IDX}][\$k$#] = \$v$#"
     else filter="${filter} | .[\$k$#] = \$v$#"; fi
@@ -1028,7 +1030,7 @@ session_idle_sweep() {
     # A pause nobody came back to in a day is over: stopped. A reply still resumes it from the saved work.
     # So is pr_open, which older code wrote after Open PR: a resume from stopped keeps the PR's branch.
     st="$(jq -r .state "$f")"
-    if { [ "$st" = paused ] || [ "$st" = pr_open ]; } && [ $(( now - $(jq -r '.last_activity // 0 | floor' "$f") )) -ge "${FXA_SESSION_PAUSED_SECONDS:-86400}" ]; then
+    if { [ "$st" = paused ] || [ "$st" = pr_open ]; } && [ $(( now - $(jq -r '.last_activity // 0 | tonumber? // 0 | floor' "$f") )) -ge "${FXA_SESSION_PAUSED_SECONDS:-86400}" ]; then
       _session_lock "$key" || continue
       [ "$(session_get "$key" state)" = "$st" ] && session_set "$key" state stopped stop_reason inactive && echo "stopped ${key}"
       _session_unlock "$key"; continue
@@ -1037,7 +1039,7 @@ session_idle_sweep() {
     [ -s "${SESSION_DIR}/${key}.queue" ] && continue
     _session_handoff_busy "$key" && continue
     # The handoff's own writes moved last_activity: once it is done, pause at once.
-    [ "$(jq -r '.handoff // ""' "$f")" = done ] || [ $(( now - $(jq -r '.last_activity // 0 | floor' "$f") )) -ge "$idle" ] || continue
+    [ "$(jq -r '.handoff // ""' "$f")" = done ] || [ $(( now - $(jq -r '.last_activity // 0 | tonumber? // 0 | floor' "$f") )) -ge "$idle" ] || continue
     # An open desktop is a person at work, even with no agent turn.
     if _session_desktop_in_use "$key"; then session_set "$key" last_activity "$now"; continue; fi
     # So is a test or verify run the agent left in the background (run.sh --bg).
@@ -1109,7 +1111,7 @@ session_prune() {
     [ -f "$f" ] || continue
     key="$(basename "$f" .json)"
     session_live "$key" && continue
-    [ "$(jq -r '.last_activity // 0 | floor' "$f" 2>/dev/null || echo 0)" -lt "$cutoff" ] || continue
+    [ "$(jq -r '.last_activity // 0 | tonumber? // 0 | floor' "$f" 2>/dev/null || echo 0)" -lt "$cutoff" ] || continue
     [ -n "$(_session_store)" ] && { gcloud storage rm -q "$(_session_store)/${key}.*" >/dev/null 2>&1 || true; }
     # The daily backup's copy (session_backup): its files and folders, such as the media.
     [ -n "$(_session_backup_uri)" ] && { gcloud storage rm -q -r "$(_session_backup_uri)/$(hostname -s)/${key}.*" >/dev/null 2>&1 || true; }
