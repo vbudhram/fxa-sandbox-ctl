@@ -26,8 +26,8 @@ FXA_MEMORY_KEY="${FXA_MEMORY_KEY:-$HOME/.ssh/fxa-agent-memory}"
 _MEMORY_SLUG='^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$'
 _MEMORY_KEY_RE='^[A-Z][A-Z0-9]+-[0-9]{1,6}$'
 _MEMORY_KINDS='convention trap command decision owner-area'
-# The packed memory goes base64 in one argv string to the runner: Linux caps one at 128 KiB.
-_MEMORY_SYNC_MAX=90000
+# The packed memory goes to the runner on stdin; the cap only stops a runaway memory repo.
+_MEMORY_SYNC_MAX=20000000
 # A team fact can also be about the system the repos make together.
 _MEMORY_TEAM_KINDS='convention trap command decision owner-area system'
 # The cite and anchor meta pairs of a learning: cite, anchor, then cite2, anchor2 and cite3, anchor3 of a team fact.
@@ -203,7 +203,7 @@ _memory_gone_anchors() {
 # every git tree, so no commit or squash can pick them up. inbox/ and tickets/ never go.
 memory_sync() {
   memory_on && [ -d "$FXA_MEMORY_DIR" ] || return 0
-  local name="$1" p="$2" s paths=() b64; shift 2
+  local name="$1" p="$2" s paths=(); shift 2
   [[ "$p" =~ ^[a-z0-9][a-z0-9-]*$ ]] && [ -f "${FXA_MEMORY_DIR}/profiles/${p}.md" ] && paths+=("profiles/${p}.md")
   for s in "$@"; do
     [[ "$s" =~ $_MEMORY_SLUG ]] && [ -d "${FXA_MEMORY_DIR}/repos/$(_memory_dir_of "$s")" ] && paths+=("repos/$(_memory_dir_of "$s")")
@@ -213,15 +213,14 @@ memory_sync() {
   local tgz size rc=0; tgz="$(mktemp)"
   tar -czf "$tgz" -C "$FXA_MEMORY_DIR" "${paths[@]}" -C "$MEMORY_LIB_DIR/../templates" fxa-mem 2>/dev/null || rc=$?
   size="$(wc -c < "$tgz" | tr -d ' ')"
-  [ "$rc" = 0 ] && [ "$size" -le "$_MEMORY_SYNC_MAX" ] && b64="$(base64 < "$tgz" | tr -d '\n')"
-  rm -f "$tgz"
-  if [ "$rc" != 0 ]; then echo "  WARN: could not pack the team memory" >&2; return 0; fi
-  if [ "$size" -gt "$_MEMORY_SYNC_MAX" ]; then echo "  WARN: the team memory is over ${_MEMORY_SYNC_MAX} bytes packed; not copied: ${paths[*]}" >&2; return 0; fi
+  if [ "$rc" != 0 ]; then rm -f "$tgz"; echo "  WARN: could not pack the team memory" >&2; return 0; fi
+  if [ "$size" -gt "$_MEMORY_SYNC_MAX" ]; then rm -f "$tgz"; echo "  WARN: the team memory is over ${_MEMORY_SYNC_MAX} bytes packed; not copied: ${paths[*]}" >&2; return 0; fi
   vm_exec "$name" sudo bash -c "rm -rf /home/agent/.fxa-memory && mkdir -p /home/agent/.fxa-memory \
-    && echo '${b64}' | base64 -d | tar -xzf - -C /home/agent/.fxa-memory --no-same-owner \
+    && tar -xzf - -C /home/agent/.fxa-memory --no-same-owner \
     && chown -R root:root /home/agent/.fxa-memory && chmod -R a+rX,go-w /home/agent/.fxa-memory \
-    && chmod 755 /home/agent/.fxa-memory/fxa-mem && ln -sfn /home/agent/.fxa-memory/fxa-mem /usr/local/bin/fxa-mem" >/dev/null 2>&1 \
+    && chmod 755 /home/agent/.fxa-memory/fxa-mem && ln -sfn /home/agent/.fxa-memory/fxa-mem /usr/local/bin/fxa-mem" < "$tgz" >/dev/null 2>&1 \
     || echo "  WARN: could not copy the team memory into the runner" >&2
+  rm -f "$tgz"
 }
 
 # _memory_norm <json-file> <slugs, newline-separated>   The run's file in a fixed shape, capped:

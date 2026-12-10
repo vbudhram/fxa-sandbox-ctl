@@ -405,6 +405,8 @@ _thread_summary() {
     usd="$(db_json "SELECT run, sum(usd) AS usd FROM llm_calls WHERE run IN ($runs) GROUP BY run;" \
       | jq -c 'map({key: (.run | sub("^ask-"; "agent-")), value: .usd}) | group_by(.key) | map({key: .[0].key, value: (map(.value) | add)}) | from_entries')"
   fi
+  # A query with no rows gives no JSON at all.
+  [ -n "$usd" ] || usd='{}'
   for k in $keys; do if session_exists "$k"; then cat "$(_session_file "$k")"; fi; done | jq -rs --argjson usd "$usd" '
     (.[] | "  \(.key) \(.state) \(.created // 0 | floor | todate) turns \(.turns // 0) llm $\(($usd[.key] // 0) * 100 | round / 100) compute $\(.compute_usd // 0) pr \(.pr_url // "-")"),
     "  total: \(length) sessions, llm $\(([.[] | $usd[.key] // 0] | add // 0) * 100 | round / 100), compute $\(([.[] | (.compute_usd // 0 | tonumber)] | add // 0) * 100 | round / 100)"'

@@ -42,21 +42,22 @@ g -C "$FXA_MEMORY_DIR" checkout -q -- repos
 check "a bad profile or slug reads nothing" "" "$(memory_index_md '../x' '../../etc')"
 
 # Sync: the reviewed files only, never the inbox or tickets.
-vm_exec() { printf '%s\n' "$*" > "$tmp/vm.cmd"; }
+vm_exec() { printf '%s\n' "$*" > "$tmp/vm.cmd"; cat > "$tmp/vm.tgz"; }
 mkdir -p "$tmp/clone/inbox/mozilla__fxa" && echo x > "$tmp/clone/inbox/mozilla__fxa/mem-1.md"
 memory_sync run1 monitor mozilla/fxa
-b64="$(sed -E "s/.*echo '([^']*)'.*/\1/" "$tmp/vm.cmd")"
 check "sync copies the team file and the repo, and not the inbox" "profiles/monitor.md|repos/mozilla__fxa/|0" \
-  "$(base64 -d <<< "$b64" | tar -tzf - | grep -c . >/dev/null; base64 -d <<< "$b64" | tar -tzf - | grep -x 'profiles/monitor.md')|$(base64 -d <<< "$b64" | tar -tzf - | grep -x 'repos/mozilla__fxa/')|$(base64 -d <<< "$b64" | tar -tzf - | grep -c inbox)"
+  "$(tar -tzf "$tmp/vm.tgz" | grep -c . >/dev/null; tar -tzf "$tmp/vm.tgz" | grep -x 'profiles/monitor.md')|$(tar -tzf "$tmp/vm.tgz" | grep -x 'repos/mozilla__fxa/')|$(tar -tzf "$tmp/vm.tgz" | grep -c inbox)"
 check "the runner copy is root-owned and read-only" "1" "$(grep -c 'chown -R root:root /home/agent/.fxa-memory && chmod -R a+rX,go-w' "$tmp/vm.cmd")"
 check "sync ships the command and links it" "1|1" "$(grep -c 'chmod 755 /home/agent/.fxa-memory/fxa-mem ' "$tmp/vm.cmd")|$(grep -c '/usr/local/bin/fxa-mem' "$tmp/vm.cmd")"
-check "the tar holds the command" "fxa-mem" "$(base64 -d <<< "$b64" | tar -tzf - | grep -x 'fxa-mem')"
+check "the tar holds the command" "fxa-mem" "$(tar -tzf "$tmp/vm.tgz" | grep -x 'fxa-mem')"
 rm -rf "$tmp/clone/inbox"
-check "the sync cap fits one argv string after base64 (128 KiB on Linux)" "1" "$([ $(( ${_MEMORY_SYNC_MAX:-2000000} * 4 / 3 )) -lt 131072 ] && echo 1)"
-head -c $(( ${_MEMORY_SYNC_MAX:-2000000} + 1000 )) /dev/urandom > "$FXA_MEMORY_DIR/repos/mozilla__fxa/big.md"; rm -f "$tmp/vm.cmd"
+head -c 200000 /dev/urandom > "$FXA_MEMORY_DIR/repos/mozilla__fxa/big.md"; rm -f "$tmp/vm.cmd"; memory_sync r monitor mozilla/fxa 2>/dev/null
+check "a memory past the old 128 KiB argv limit goes on stdin, not in the command" "1|1" \
+  "$(tar -tzf "$tmp/vm.tgz" | grep -c 'repos/mozilla__fxa/big.md')|$([ "$(wc -c < "$tmp/vm.cmd")" -lt 2000 ] && echo 1)"
+_MEMORY_SYNC_MAX=150000; rm -f "$tmp/vm.cmd"
 check "a tar over the cap is not sent, and the warning names the cap and the repos" "1|0" \
   "$(memory_sync r monitor mozilla/fxa 2>&1 | grep -c "over ${_MEMORY_SYNC_MAX:-x} bytes.*repos/mozilla__fxa")|$([ -f "$tmp/vm.cmd" ] && echo 1 || echo 0)"
-rm -f "$FXA_MEMORY_DIR/repos/mozilla__fxa/big.md"
+rm -f "$FXA_MEMORY_DIR/repos/mozilla__fxa/big.md"; _MEMORY_SYNC_MAX=20000000
 rm -f "$tmp/vm.cmd"; mlib="$MEMORY_LIB_DIR"; MEMORY_LIB_DIR="$tmp/nolib"
 check "a tar that fails to pack is not sent, and the call returns 0" "0|0" "$(memory_sync r monitor mozilla/fxa 2>/dev/null; echo $?)|$([ -f "$tmp/vm.cmd" ] && echo 1 || echo 0)"
 MEMORY_LIB_DIR="$mlib"
@@ -371,7 +372,7 @@ bad="${team//call_auth_api/nothere}"; bad="${bad//also needs/then needs}"
 check "a team fact with a bad anchor goes to the inbox" "1" "$(collect_json "$bad" mozilla/fxa mozilla/other; g -C "$tmp/remote.git" ls-tree -r --name-only main inbox/team__fxa | grep -c .)"
 check "system is refused for a repo fact" "0" "$(collect_json '{"learnings":[{"repo":"mozilla/fxa","kind":"system","text":"t","why":"w","cite":"a.js:1","anchor":"authApi"}]}' mozilla/fxa; g -C "$tmp/remote.git" ls-tree -r --name-only main repos/mozilla__fxa | grep -c system.md || true)"
 rm -f "$tmp/vm.cmd"; memory_sync r fxa mozilla/fxa
-check "sync copies the team folder" "1" "$(sed -E "s/.*echo '([^']*)'.*/\1/" "$tmp/vm.cmd" | base64 -d | tar -tzf - | grep -c '^teams/fxa/$')"
+check "sync copies the team folder" "1" "$(tar -tzf "$tmp/vm.tgz" | grep -c '^teams/fxa/$')"
 # A team trap read as often as repo traps comes first in the prompt; its second cite's anchor is gone.
 g -C "$tmp/clone" pull -q 2>/dev/null; mkdir -p "$tmp/clone/teams/fxa"
 printf '## mem-000000e1\n<!-- kind: trap | path:  | cite: mozilla/fxa:a.js:1 | anchor: authApi | cite2: mozilla/other:b.py:2 | anchor2: gone gone | terms: x | confirmed: %s | source: r1 | taint: 0 -->\nteam trap text\n\nWhy: w\n\n' "$ud" > "$tmp/clone/teams/fxa/trap.md"
