@@ -31,8 +31,9 @@ gh_pr_state() {
   # --head matches only the branch name: a fork PR from a branch with the key's name is not ours.
   json="$(printf '%s' "$json" | jq -c '[.[] | select(.isCrossRepository | not)]' 2>/dev/null || echo '[]')"
   [ "$(printf '%s' "$json" | jq 'length')" -eq 0 ] && { echo "$key none - -"; return 0; }
+  # An open PR first, then a merged one: a duplicate closed later must not hide the merge.
   printf '%s' "$json" | jq -r --arg k "$key" "
-    .[0] as \$p | (\$p | ${_GH_ROLLUP_JQ}) as \$r
+    (map(select(.state == \"OPEN\"))[0] // map(select(.state == \"MERGED\"))[0] // .[0]) as \$p | (\$p | ${_GH_ROLLUP_JQ}) as \$r
     | \"\(\$k) \(\$p.number) \(\$p.state) ok=\(\$r.ok) fail=\(\$r.fail) running=\(\$r.run)\""
 }
 

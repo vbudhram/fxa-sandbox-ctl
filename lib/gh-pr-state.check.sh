@@ -14,5 +14,9 @@ gh() { case "${GH:-}" in fork) echo '[{"number":9,"state":"MERGED","isCrossRepos
 check "a fork PR from a branch with the key's name is not ours: none, then our own PR" \
   "FXA-7 none - -|FXA-7 8 OPEN" "$(GH=fork gh_pr_state FXA-7)|$(GH=both gh_pr_state FXA-7 | cut -d' ' -f1-3)"
 check "gh_pr_state still prints none when gh fails" "FXA-7 none - -" "$(GH=fail gh_pr_state FXA-7)"
+gh() { case "${GH:-}" in dup) echo '[{"number":11,"state":"CLOSED","isCrossRepository":false},{"number":10,"state":"MERGED","isCrossRepository":false}]' ;;
+  reopen) echo '[{"number":12,"state":"OPEN","isCrossRepository":false},{"number":10,"state":"MERGED","isCrossRepository":false}]' ;; esac; }
+check "a duplicate closed after the merge does not hide it; a newer open PR still wins" \
+  "FXA-7 10 MERGED|FXA-7 12 OPEN" "$(GH=dup gh_pr_state FXA-7 | cut -d' ' -f1-3)|$(GH=reopen gh_pr_state FXA-7 | cut -d' ' -f1-3)"
 [ "$fail" = 0 ] && echo "all ok"
 exit "$fail"

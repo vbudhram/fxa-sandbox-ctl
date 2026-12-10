@@ -525,6 +525,16 @@ _finish_scope() {
   ! git -C "$1" diff --cached --quiet || { echo "ERROR: nothing to ship: no file in the handoff's files list changed." >&2; return 1; }
 }
 
+# _finish_merged_meanwhile <worktree> <branch>   The number of the branch's PR that merged after this run
+# started (the prompt file's time), when no PR of the branch is open. Nothing otherwise, or when gh fails.
+_finish_merged_meanwhile() {
+  local started=""; started="$(_mtime "$1/.fxa-auto-prompt.txt" 2>/dev/null)" || return 1
+  (cd "$1" && gh pr list --head "$2" --state all --json number,state,mergedAt,isCrossRepository 2>/dev/null) \
+    | jq -er --argjson s "$started" 'map(select(.isCrossRepository | not))
+        | if any(.state == "OPEN") then empty
+          else map(select(.state == "MERGED" and ((.mergedAt // "") | (fromdateiso8601? // 0)) >= $s))[0].number // empty end'
+}
+
 # finish_push_and_pr [worktree] [create_pr]
 #   Commit the agent's change, push the branch and open or update the PR.
 #   Prints the PR URL on stdout (an empty line without create_pr). Progress on stderr.
@@ -793,6 +803,14 @@ _finish_push_and_pr() {
   elif _finish_as_is "$worktree" "$merge_base" "$cut_base"; then
     as_is=1
     echo "  The run added nothing on top of them; the PR is their commits as they are." >&2
+  fi
+
+  # A round that outlived its PR must not open a second one with the same change.
+  local gone=""
+  [ -n "$fix" ] || [ -n "${FXA_FINISH_PR:-}" ] || gone="$(_finish_merged_meanwhile "$worktree" "$branch")" || gone=""
+  if [ -n "$gone" ]; then
+    echo "ERROR: PR #${gone} merged while this run ran; nothing pushed." >&2
+    return 1
   fi
 
   # As the GitHub App: GitHub authors and signs the commit, and the operator's
