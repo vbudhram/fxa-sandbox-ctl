@@ -211,7 +211,8 @@ async def dashboard(request):
             except (ConnectionResetError, aiohttp.ClientError):
                 pass  # the viewer or the dashboard left
             return resp
-        resp = web.Response(status=r.status, body=await r.read(), headers=keep)
+        # A body over 64 KB (the stats copy is over 1 MB) is gzipped in a thread, so other viewers do not wait.
+        resp = web.Response(status=r.status, body=await r.read(), headers=keep, zlib_executor_size=65536)
         # The page, its JSON, scripts and styles shrink 3-8x; media (png, jpg, mp4, webm) is compressed already.
         if r.content_type in ("text/html", "application/json", "text/javascript", "application/javascript", "text/css"):
             resp.enable_compression()

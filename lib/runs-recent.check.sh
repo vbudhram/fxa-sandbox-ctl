@@ -86,6 +86,13 @@ def fake_run(args, **kw): calls.append(args); envs.append((kw.get("env") or {}).
 real_run, server.subprocess.run = server.subprocess.run, fake_run
 st = [{"at": iso(110), "src": "pipeline", "key": "STOR-460", "end": int(now - 20), "kind": "fix", "usd": 3.6, "min": 33, "pr": True, "prn": 2707, "prr": "mozilla-services/syncstorage-rs", "profile": "sync-storage"}]
 sr = lambda: server.recent_runs(st, snap, int(now), 20, 7, t + "/state", t + "/sess", lambda team: False, True)[0]
+import time as _t
+def settle():
+    for _ in range(100):
+        if not server.PR_FETCHING: return
+        _t.sleep(0.02)
+check("the first sight does not wait on GitHub: the key stands in for the title", ("STOR-460", None), (lambda x: (x["title"], x["pr_state"]))(sr()))
+settle()
 check("another team's PR links to its own repo, with GitHub's title and merged state", ("pr", 2707, "merged", "https://github.com/mozilla-services/syncstorage-rs/pull/2707", "fix(syncstorage): keep modified"),
       (lambda x: (x["outcome"], x["pr_number"], x["pr_state"], x["pr_url"], x["title"]))(sr()))
 sr()
@@ -95,9 +102,9 @@ class Denied: stdout = ""
 server.subprocess.run = lambda args, **kw: (calls.append(args), Denied())[1]
 priv = [dict(st[0], key="PRIV-9", prn=345, prr="mozilla/fxa-private", profile="fxa-private")]
 pr = lambda at: server.recent_runs(priv, snap, at, 20, 7, t + "/state", t + "/sess", lambda team: False, True)[0]
-calls.clear(); pr(int(now)); pr(int(now) + 60)
+calls.clear(); pr(int(now)); settle(); pr(int(now) + 60); settle()
 check("a failed lookup (a repo gh cannot read) is not asked again for 10 min", 1, len(calls))
-pr(int(now) + 601)
+pr(int(now) + 601); settle()
 check("a failed lookup is asked again after 10 min", 2, len(calls))
 server.subprocess.run = real_run
 # Another team's secured ticket is marked in that team's own state folder.
