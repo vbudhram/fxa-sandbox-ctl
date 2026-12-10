@@ -111,7 +111,7 @@ const Item = memo(function Item({ it, rt }: ItemProps) {
         <div className="tmsg agent">
           <img className="av" src="/icon.png" alt="" />
           <div className="media-box">
-            <div className="who"><b>FxA Agent</b><Tag sq label="APP" />shared {sharedWhat(it.files)} · {stamp(it.at)}</div>
+            <div className="who"><b>FxAgent</b><Tag sq label="APP" />shared {sharedWhat(it.files)} · {stamp(it.at)}</div>
             <div className="media">
               {it.files.map((n, i) => {
                 const u = mediaUrl(it.key, n);
@@ -143,7 +143,7 @@ function Msg({ it, rt }: { it: Extract<ThreadItem, { text: string }>; rt: string
     <div className={cx('tmsg', agent && 'agent')}>
       {agent ? <img className="av" src="/icon.png" alt="" /> : it.image ? <img className="av" src={it.image} alt="" referrerPolicy="no-referrer" /> : PERSON}
       <div>
-        <div className="who">{agent ? <><b>FxA Agent</b><Tag sq label="APP" />{rt} · {stamp(it.at)}</> : <><b>{it.name || 'Message'}</b>{stamp(it.at)}</>}</div>
+        <div className="who">{agent ? <><b>FxAgent</b><Tag sq label="APP" />{rt} · {stamp(it.at)}</> : <><b>{it.name || 'Message'}</b>{stamp(it.at)}</>}</div>
         <div className={cx('txt md', long && !open && 'clip')} dangerouslySetInnerHTML={{ __html: html }} />
         {long && <button type="button" className="linkbtn more" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? 'Show less' : 'Show more'}</button>}
         {cut && <button type="button" className="linkbtn more" onClick={() => { setWhole(true); setOpen(true); }}>Show the whole message</button>}

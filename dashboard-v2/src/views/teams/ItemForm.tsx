@@ -104,7 +104,7 @@ export function ItemForm({ t, rec, f }: { t: J; rec: J; f: Form }) {
           <fieldset className="group stack sm">
             <legend className="lb">Who can start it</legend>
             <div className="fields2">
-              <label className="choice"><input type="radio" name="tf-open" checked={!!d.open} onChange={() => editForm((x) => ({ ...x, open: true }))} /><span className="stack sm"><b>Anyone the bot allows</b><span className="hint">Every person who can use @fxa-agent.</span></span></label>
+              <label className="choice"><input type="radio" name="tf-open" checked={!!d.open} onChange={() => editForm((x) => ({ ...x, open: true }))} /><span className="stack sm"><b>Anyone the bot allows</b><span className="hint">Every person who can use @FxAgent.</span></span></label>
               <label className="choice"><input type="radio" name="tf-open" checked={!d.open} onChange={() => editForm((x) => ({ ...x, open: false }))} /><span className="stack sm"><b>Only these people</b><span className="hint">Nobody else can start this team.</span></span></label>
             </div>
           </fieldset>

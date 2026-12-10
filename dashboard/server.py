@@ -1904,7 +1904,7 @@ if __name__ == "__main__":
             sync_team_feeds()
             time.sleep(300)
     threading.Thread(target=team_feed_loop, daemon=True).start()
-    print(f"FxA Agent dashboard: http://localhost:{PORT}  (pipeline {PIPELINE}, "
+    print(f"FxAgent dashboard: http://localhost:{PORT}  (pipeline {PIPELINE}, "
           f"tickets every {INTERVAL}s, agents every {AGENTS_INTERVAL}s)")
     print("Ctrl-C to stop.")
     atexit.register(close_desktops)

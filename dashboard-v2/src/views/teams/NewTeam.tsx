@@ -70,7 +70,7 @@ export function NewTeam() {
               <button type="button" disabled={d.busy} onClick={() => void createTeam()}>{d.busy ? 'Creating…' : 'Create draft'}</button>
               <a className="btn" href="#teams">Cancel</a>
             </div>
-            <Said ok={d.ok} msg={d.msg || 'The fxa-agent GitHub App must be on the repo. If it is not, an org owner installs it. You can create the draft first.'} />
+            <Said ok={d.ok} msg={d.msg || 'The fxagent-app GitHub App must be on the repo. If it is not, an org owner installs it. You can create the draft first.'} />
           </div>
         </Card>
       </div>

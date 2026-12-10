@@ -135,7 +135,7 @@ function Inputs({ t, rec, f, admin }: { t: J; rec: J; f: J; admin: boolean }) {
   const n = new Set([...(a.users ?? []), ...(rec.people ?? []).filter((x: J) => x.start === true).map((x: J) => x.slack)]).size;
   const onTag = draft ? <Tag label="after the test" /> : <Tag label="on" tone="ok" />;
   const names = ch.map((id) => { const x = (chans ?? []).find((y: J) => y.id === id); return x ? `#${x.name}` : id; }).join(', ');
-  const slack: [string, ReactNode] = a.open ? ['Anyone the bot allows can tag @fxa-agent', onTag]
+  const slack: [string, ReactNode] = a.open ? ['Anyone the bot allows can tag @FxAgent', onTag]
     : n ? [`${n} ${n === 1 ? 'person' : 'people'} can start it${ch.length ? ` · watches ${names}` : ''}`, onTag]
     : ch.length ? [`Nobody can start it from Slack · watches ${plural(ch.length, 'channel')}`, <Tag label="add people" tone="warn" />]
     : ['Nobody can start it from Slack', <Tag label="off" />];
@@ -286,7 +286,7 @@ function Setup({ t }: { t: J }) {
               <ul className="hint">{rs.map((r) => <li key={r.slug}><span className="mono">{r.slug}</span> · {r.role}</li>)}</ul>
             </details>
           )}
-          {miss.length > 0 && f?.item !== 'repos' && <div className="alert warn"><span className="what wrap">An org owner installs the fxa-agent GitHub App on {miss.map((r) => r.slug).join(', ')}. Until then, its work ships as a diff.</span></div>}
+          {miss.length > 0 && f?.item !== 'repos' && <div className="alert warn"><span className="what wrap">An org owner installs the fxagent-app GitHub App on {miss.map((r) => r.slug).join(', ')}. Until then, its work ships as a diff.</span></div>}
           {f?.item === 'repos' && <ItemForm t={t} rec={rec} f={f} />}
         </div>
       </Card>

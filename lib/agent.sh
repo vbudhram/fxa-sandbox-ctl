@@ -1111,7 +1111,7 @@ _write_screenrc() {
 defscrollback 10000
 startup_message off
 termcapinfo xterm* ti@:te@
-hardstatus alwayslastline '%{= bW} FxA Agent: ${name} %= scroll: Ctrl-a [  detach: Ctrl-a d '
+hardstatus alwayslastline '%{= bW} FxAgent: ${name} %= scroll: Ctrl-a [  detach: Ctrl-a d '
 SCREENRC
   "
 }

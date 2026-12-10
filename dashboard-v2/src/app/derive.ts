@@ -81,7 +81,7 @@ export function tabCount(s: Store, sel: Sel, tab: string): string {
 
 export function docTitle(needs: Needs | null, alerts: Alert[]) {
   const n = needs && !needs.unknown ? needs.total : 0;
-  return `${n ? `(${n}) ` : ''}${alerts.some((a) => a.tone === 'bad') ? '⚠ ' : ''}FxA Agent`;
+  return `${n ? `(${n}) ` : ''}${alerts.some((a) => a.tone === 'bad') ? '⚠ ' : ''}FxAgent`;
 }
 
 // The status bar word for each connection mode (design 4.5), with its dot tone.

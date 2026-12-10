@@ -359,7 +359,7 @@ function Rail(p: { route: Route; badges: ReturnType<typeof railBadges>; theme: T
   const m = p.theme[0]!.toUpperCase() + p.theme.slice(1);
   return (
     <nav className="rail" aria-label="Views">
-      <img className="logo" src="/icon.png" alt="FxA Agent" />
+      <img className="logo" src="/icon.png" alt="FxAgent" />
       {VIEWS.map((v) => {
         const b = p.badges[v.id];
         return (
