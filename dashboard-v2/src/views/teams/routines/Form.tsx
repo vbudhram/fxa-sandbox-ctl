@@ -265,7 +265,7 @@ function Channel({ c, d, e, set, setF, paste }: { c: Ctl; d: J; e: Record<string
   if (C.length && !paste && (!d.channel || cur))
     return (
       <Field id="rt-channel" label={label} err={e.channel}
-        hint={cur ? (why(cur) ? <span className="font-semibold text-warn">{why(cur)}</span> : <span className="text-ok">✓ @FxAgent is in this channel</span>) : none}>
+        hint={cur ? (why(cur) ? <span className="font-semibold text-warn">{why(cur)}</span> : <span className="text-ok">✓ @fxagent is in this channel</span>) : none}>
         <select id="rt-channel" data-rt="channel" className={INPUT} value={d.channel} {...bad('rt-channel', e.channel)}
           onChange={(ev) => (ev.target.value === '__paste' ? (setF({ chPaste: true }), set({ channel: '' })) : set({ channel: ev.target.value }))}>
           <option value="">{onpr ? 'Pick a channel' : 'None: results show only in History'}</option>
@@ -276,7 +276,7 @@ function Channel({ c, d, e, set, setF, paste }: { c: Ctl; d: J; e: Record<string
     );
   return (
     <Field id="rt-channel" label={label} err={e.channel}
-      hint={<>{onpr ? `${kind} needs a channel.` : 'Leave it empty and the results show only in History.'} Invite @FxAgent to the channel first. A team with a private repo posts only to a channel of this team; a security review can post to any channel.
+      hint={<>{onpr ? `${kind} needs a channel.` : 'Leave it empty and the results show only in History.'} Invite @fxagent to the channel first. A team with a private repo posts only to a channel of this team; a security review can post to any channel.
         {C.length > 0 && <> <button type="button" data-rt-chlist onClick={() => { setF({ chPaste: false }); set({ channel: '' }); }}>Pick from the list</button></>}</>}>
       <input id="rt-channel" data-rt="channel" className={INPUT} placeholder="C0123ABCD or a link to the channel" value={d.channel} onChange={(ev) => set({ channel: ev.target.value })} {...bad('rt-channel', e.channel)} />
     </Field>

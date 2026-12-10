@@ -70,7 +70,7 @@ function rtFixResult(x, d) {
   return ["Failed", "bad", x.reason ? sentence(String(x.reason)) : `The fix for ${n} failed`, `Nothing was pushed. ${again}`];
 }
 function rtFix(why) {
-  if (/channel_not_found|not_in_channel/.test(why || "")) return "Invite @FxAgent to the channel, then use Run now.";
+  if (/channel_not_found|not_in_channel/.test(why || "")) return "Invite @fxagent to the channel, then use Run now.";
   if (/no session started/.test(why || "")) return "No runner was free. The next run tries again.";
   return /spend/.test(why || "") ? "The team's spend stopped the run. See the team's Overview." : "";
 }

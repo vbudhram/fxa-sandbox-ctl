@@ -202,7 +202,7 @@ export function rtFixResult(x: J, d: J): Result {
 // The next step for a failed run whose reason is known.
 export function rtFix(why: unknown) {
   const w = String(why || '');
-  if (/channel_not_found|not_in_channel/.test(w)) return 'Invite @FxAgent to the channel, then use Run now.';
+  if (/channel_not_found|not_in_channel/.test(w)) return 'Invite @fxagent to the channel, then use Run now.';
   if (/no session started/.test(w)) return 'No runner was free. The next run tries again.';
   return /spend/.test(w) ? "The team's spend stopped the run. See the team's Overview." : '';
 }

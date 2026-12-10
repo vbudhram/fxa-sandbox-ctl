@@ -135,7 +135,7 @@ function Inputs({ t, rec, f, admin }: { t: J; rec: J; f: J; admin: boolean }) {
   const n = new Set([...(a.users ?? []), ...(rec.people ?? []).filter((x: J) => x.start === true).map((x: J) => x.slack)]).size;
   const onTag = draft ? <Tag label="after the test" /> : <Tag label="on" tone="ok" />;
   const names = ch.map((id) => { const x = (chans ?? []).find((y: J) => y.id === id); return x ? `#${x.name}` : id; }).join(', ');
-  const slack: [string, ReactNode] = a.open ? ['Anyone the bot allows can tag @FxAgent', onTag]
+  const slack: [string, ReactNode] = a.open ? ['Anyone the bot allows can tag @fxagent', onTag]
     : n ? [`${n} ${n === 1 ? 'person' : 'people'} can start it${ch.length ? ` · watches ${names}` : ''}`, onTag]
     : ch.length ? [`Nobody can start it from Slack · watches ${plural(ch.length, 'channel')}`, <Tag label="add people" tone="warn" />]
     : ['Nobody can start it from Slack', <Tag label="off" />];
