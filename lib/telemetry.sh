@@ -438,7 +438,7 @@ telemetry_merge_comment() {
         ($r | map(.wall_seconds//0) | add) as $wall
         | ($r | map(.cost_usd//0) | add) as $cost
         | ($r | map(.models // {(.model//"unknown"): {}} | keys[]) | unique | map(select(. != "<synthetic>"))) as $models
-        | (($r|map(.pr)|map(select(. != "" and . != null))|last) // $pr) as $url
+        | (if $pr != "" then $pr else ($r|map(.pr)|map(select(. != "" and . != null))|last) end) as $url
         | ($r | map(select(.cost_usd == null)) | length) as $np
         | ($r | map(select(.source == "assistant-sum")) | length) as $approx
         | ($r | group_by(.kind // "fix") | map({k: (.[0].kind // "fix"), n: length}) | sort_by({fix: 0, feedback: 1, rebase: 2}[.k] // 3)) as $kinds

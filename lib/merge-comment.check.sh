@@ -26,6 +26,11 @@ check "two runs: the rounds by kind, a run with no price says so, the undercount
 - The rate that Mozilla pays can be lower. The real cost can be higher: the stream log does not count all output tokens for 1 of the runs." "$(telemetry_merge_comment FXA-1 '')"
 printf '%s\n' '{"issue":"FXA-3","recorded_at":1,"kind":"fix","wall_seconds":60,"model":"m"}' >> "$PIPE_RUNS_FILE"
 check "one run with no price shows no \$0" "- Cost: no price recorded. Models: m" "$(telemetry_merge_comment FXA-3 '' | grep '^- Cost')"
+printf '%s\n' '{"issue":"FXA-4","recorded_at":1,"kind":"fix","wall_seconds":60,"model":"m","pr":"https://github.com/o/r/pull/2"}' >> "$PIPE_RUNS_FILE"
+check "the merged PR wins over a later run's PR (a duplicate)" "https://github.com/o/r/pull/1" \
+  "$(telemetry_merge_comment FXA-4 https://github.com/o/r/pull/1 | head -2 | grep -oE 'https://[^)]+' | head -1)"
+check "with no merged PR, a run's PR still links" "https://github.com/o/r/pull/2" \
+  "$(telemetry_merge_comment FXA-4 '' | head -2 | grep -oE 'https://[^)]+' | head -1)"
 check "no row for the ticket: launches and the no-telemetry note" "::success
 **Merged** · [PR #9](https://github.com/o/r/pull/9)
 - Agent launches: 0
