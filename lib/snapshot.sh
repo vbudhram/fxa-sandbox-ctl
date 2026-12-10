@@ -391,7 +391,7 @@ _pipeline_prs() {
   local a b
   a="$(gh pr list --repo "${PIPE_REPO_SLUG:-mozilla/fxa}" --label "${FXA_PR_LABEL:-auto}" --state "$1" --limit "$2" --json "$3" 2>/dev/null)" || a=""
   b="$(gh pr list --repo "${PIPE_REPO_SLUG:-mozilla/fxa}" --state "$1" --limit "$(( $2 < 300 ? 300 : $2 ))" --json "$3,author" 2>/dev/null \
-    | jq -c --arg a "${FXA_PR_AUTHOR:-app/fxa-agent}" 'map(select(.author.login == $a) | del(.author))' 2>/dev/null)" || b=""
+    | jq -c --arg a "${FXA_PR_AUTHOR:-app/fxagent-app}" 'map(select(.author.login == $a) | del(.author))' 2>/dev/null)" || b=""
   [ -n "$a$b" ] || return 1
   # Files, not arguments: 1000 PRs with their urls pass the 128 KB one argument can hold.
   jq -cn --slurpfile a <(printf '%s' "${a:-[]}") --slurpfile b <(printf '%s' "${b:-[]}") --argjson n "$2" \

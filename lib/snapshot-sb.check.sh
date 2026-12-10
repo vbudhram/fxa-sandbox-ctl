@@ -22,7 +22,7 @@ check "a pipeline run's stats row keeps its PR number and repo; no PR gives null
   "$(row '{"issue":"STOR-460","pr":"https://github.com/mozilla-services/syncstorage-rs/pull/2707"}' | jq -r '"\(.prn)|\(.prr)"')|$(row '{"issue":"FXA-1","pr":""}' | jq -r '"\(.prn)|\(.prr)"')"
 eval "$(sed -n '/^_pipeline_prs() {/,/^}/p' "$here/snapshot.sh")"
 # The fake GitHub: the label list has #10 and #8; the plain list has the App's #12 and #10, a person's #11.
-gh() { case "$*" in *--label*) echo '[{"number":10},{"number":8}]' ;; *) echo '[{"number":12,"author":{"login":"app/fxa-agent"}},{"number":11,"author":{"login":"someone"}},{"number":10,"author":{"login":"app/fxa-agent"}}]' ;; esac; }
+gh() { case "$*" in *--label*) echo '[{"number":10},{"number":8}]' ;; *) echo '[{"number":12,"author":{"login":"app/fxagent-app"}},{"number":11,"author":{"login":"someone"}},{"number":10,"author":{"login":"app/fxa-agent"}}]' ;; esac; }
 check "pipeline PRs: the label's in their order, then the App's not already listed, a person's PR left out" "[10,8,12]" "$(_pipeline_prs merged 30 number | jq -c 'map(.number)')"
 check "pipeline PRs: the limit holds" "[10,8]" "$(_pipeline_prs merged 2 number | jq -c 'map(.number)')"
 gh() { case "$*" in *--label*) jq -nc '[range(3000) | {number: ., title: ("t" * 1000)}]' ;; *) echo '[]' ;; esac; }

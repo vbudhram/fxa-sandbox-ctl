@@ -5,7 +5,7 @@
 set -euo pipefail
 since="${1:-$(python3 -c 'import datetime; print((datetime.date.today() - datetime.timedelta(days=30)).isoformat())')}"
 repo="${2:-mozilla/fxa}"
-gh pr list -R "$repo" --author app/fxa-agent --state all --limit 1000 --search "created:>=${since}" \
+gh pr list -R "$repo" --author app/fxagent-app --state all --limit 1000 --search "created:>=${since}" \
   --json number,title,createdAt,headRefName,body,files,comments | python3 -c '
 import json, re, sys
 from collections import Counter
