@@ -159,7 +159,8 @@ worktree_archive_run_files() {
   done
   [ -z "$moved" ] || echo "Moved the last run's files to ${d}:${moved}" >&2
   # ponytail: keeps the newest 30 runs; a size cap if transcripts grow large.
-  ls -1dt "${LOG_DIR}/scratch/"*/ 2>/dev/null | tail -n +31 | while IFS= read -r f; do rm -rf "$f"; done
+  # ls exits 2 on no match, or on a folder another launch's prune removed first: under pipefail that ended the launch.
+  ls -1dt "${LOG_DIR}/scratch/"*/ 2>/dev/null | tail -n +31 | while IFS= read -r f; do rm -rf "$f"; done || true
   return 0
 }
 

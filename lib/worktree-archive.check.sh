@@ -25,5 +25,8 @@ check "a slot with no run files makes no folder" "$n0" "$(ls "$LOG_DIR/scratch" 
 for i in $(seq 1 35); do mkdir -p "$LOG_DIR/scratch/old-$i"; done
 echo x > "$s/.fxa-auto-blocked.txt"; worktree_archive_run_files "$s" 2>/dev/null
 check "the scratch folder keeps the newest 30 runs" "30" "$(ls "$LOG_DIR/scratch" | wc -l | tr -d ' ')"
+rm -rf "$LOG_DIR/scratch"; mkdir -p "$s"
+check "an empty scratch folder does not end a launch under set -e and pipefail" "0|done" \
+  "$(set -eo pipefail; worktree_archive_run_files "$s" 2>/dev/null; echo "$?|done")"
 [ "$fail" -eq 0 ] && echo "all checks pass"
 exit "$fail"
