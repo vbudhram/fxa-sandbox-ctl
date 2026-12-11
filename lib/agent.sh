@@ -1289,6 +1289,8 @@ agent_run() {
   # A team's runtime secrets first: its boot script may read them.
   [ "$FXA_VM_BACKEND" != gce ] || [ -z "${PIPE_RUNTIME_SECRETS:-}" ] || _team_runtime_secrets "$name" \
     || echo "WARN: a runtime secret of ${PIPE_PROFILE} did not reach the runner; its stack may not start" >&2
+  # A team with no FxA stack: free the ports of the FxA services that every runner starts.
+  [ "${PIPE_NO_STACK:-}" != 1 ] || vm_exec "$name" sudo systemctl stop mysql redis-server firestore-emulator goaws >/dev/null 2>&1 || true
   # After the firewall, before the agent: the profile's stack sets up while the agent reads.
   if [ "$FXA_VM_BACKEND" = "gce" ]; then _gce_profile_boot "$name" || echo "WARN: the ${PIPE_PROFILE} stack setup did not start; the agent can run boot.sh" >&2; fi
   echo "Starting ${FXA_AGENT_RUNTIME} in VM..."

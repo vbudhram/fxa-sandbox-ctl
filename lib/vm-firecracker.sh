@@ -54,6 +54,8 @@ _fc_owns() {
   [ "${FXA_GCE_NESTED:-}" = 1 ] && return 1
   # A team with its own image: the slots are snapshots of the base image.
   [ "${FXA_TEAM_IMAGE:-}" = 1 ] && return 1
+  # A team with no FxA stack: a slot has the FxA stack up, on ports the team's own services need.
+  [ "${PIPE_NO_STACK:-}" = 1 ] && return 1
   case "$1" in ${FXA_FC_NAMES:-agent-*}) return 0 ;; *) return 1 ;; esac
 }
 _fc_slot_of() { _fc list | awk -F'\t' -v n="$(vm_name "$1")" '$2 == n { print $1 }'; }

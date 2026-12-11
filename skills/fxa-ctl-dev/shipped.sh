@@ -58,6 +58,17 @@ if [ "${1:-}" != --no-live ]; then
     if [ "$n" -gt 0 ]; then echo "  WARN: $n packer/ commit(s) on origin/main are newer than the GCE image ($img): runners do not have them. Rebuild: fxa-sandbox-ctl --backend gce image build (about 30 min); a Firecracker slot gets only 03b-toolchain, 09-fxa-services and 15-firefox from its refresh, the rest needs a rootfs rebuild with infra/firecracker/guest-provision.sh"
     else echo "  GCE image $img has every packer/ commit"; fi
   else echo "  GCE image: unknown (${img:-no answer})"; fi
+  # A team's own image is a snapshot of the base image plus the team's scripts: stale after either changes.
+  for t in "$CTL"/profiles/*/image.sh; do
+    [ -f "$t" ] || continue; t="$(basename "$(dirname "$t")")"
+    ti="$(bash "$CTL/skills/fxa-manager/vm.sh" run "gcloud compute images list --filter family=fxa-dev-$t --sort-by=~creationTimestamp --limit 1 --format 'value(creationTimestamp)'" 2>/dev/null | tail -1)"
+    case "$ti" in
+      20*) n="$(git -C "$CTL" log --since="$ti" --format=%h origin/main -- "profiles/$t/image.sh" "profiles/$t/boot.sh" | grep -c . || true)"
+        if [[ "$ti" < "$img" ]] || [ "$n" -gt 0 ]; then echo "  WARN: the $t image ($ti) is older than the base image or than $n commit(s) to its scripts. Rebuild: fxa-sandbox-ctl --backend gce image build --team $t (about 15 min)"
+        else echo "  $t image $ti is current"; fi ;;
+      *) echo "  WARN: team $t has an image.sh and no image. Build: fxa-sandbox-ctl --backend gce image build --team $t" ;;
+    esac
+  done
 fi
 
 echo "== backlog items that wait (ready, doing, verifying, blocked)"

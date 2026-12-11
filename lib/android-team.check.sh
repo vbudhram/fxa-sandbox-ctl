@@ -16,7 +16,13 @@ check "the FxA team keeps its runner" "||c4a-standard-4|fxa-dev-base|" "$(load f
 # profiles/merino/image.sh is in the repo, so the record team merino runs on its own image.
 lt="$(mktemp -d)"; printf '{ "schema": 1, "name": "merino", "repos": [ { "slug": "mozilla-services/merino-py", "role": "work" } ], "stack": { "kind": "none" }, "prompts": { "goal_md": "g" } }' > "$lt/merino.json"
 check "a team with an image.sh runs on its own image" "fxa-dev-merino" "$(HOME="$lt" FXA_TEAMS_DIR="$lt" load merino | cut -d'|' -f4)"
-check "a team with no stack does not keep the stack of the team loaded before it" "" "$(cd "$here/.." && HOME="$lt" FXA_TEAMS_DIR="$lt" bash -c 'source lib/config.sh >/dev/null 2>&1; source lib/pipeline.sh; PIPE_STACK_DIR=/home/agent/fxa; pipeline_load merino >/dev/null 2>&1; echo "${PIPE_STACK_DIR:-}"')"; rm -rf "$lt"
+check "a team with no stack does not keep the stack of the team loaded before it" "" "$(cd "$here/.." && HOME="$lt" FXA_TEAMS_DIR="$lt" bash -c 'source lib/config.sh >/dev/null 2>&1; source lib/pipeline.sh; pipeline_load merino >/dev/null 2>&1; PIPE_STACK_DIR=/home/agent/fxa; pipeline_load merino >/dev/null 2>&1; echo "${PIPE_STACK_DIR:-}"')"
+printf '{ "schema": 1, "name": "plain", "repos": [ { "slug": "example/plain", "role": "work" } ], "stack": { "kind": "none" }, "prompts": { "goal_md": "g" } }' > "$lt/plain.json"
+printf '{ "schema": 1, "name": "andr", "repos": [ { "slug": "mozilla/fxa", "role": "work" } ], "stack": { "kind": "fxa" }, "runner": { "android": true } }' > "$lt/andr.json"
+after() { (cd "$here/.." && HOME="$lt" FXA_TEAMS_DIR="$lt" bash -c 'source lib/config.sh >/dev/null 2>&1; source lib/pipeline.sh; pipeline_load "$1" >/dev/null 2>&1; pipeline_load plain >/dev/null 2>&1
+  echo "$PIPE_REPO_SLUG|$PIPE_WORKSPACE|$FXA_GCE_IMAGE|${FXA_TEAM_IMAGE:-}|${FXA_ANDROID:-}|$FXA_GCE_MACHINE_TYPE"' _ "$1"); }
+check "a team loaded after a team with its own image is itself" "example/plain|/home/agent/plain|fxa-dev-base|||c4a-standard-4" "$(after merino)"
+check "a team loaded after an Android team is itself" "example/plain|/home/agent/plain|fxa-dev-base|||c4a-standard-4" "$(after andr)"; rm -rf "$lt"
 
 # The pattern goes through a variable: bash 3.2 brace-expands it inside "$(...)".
 pat='/^_vm_skill_allowlist() {/,/^}/p'; eval "$(sed -n "$pat" "$here/agent.sh")"

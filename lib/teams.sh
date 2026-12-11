@@ -328,6 +328,9 @@ _teams_probe_script() {
     echo "wait_for 120 '[ -f /run/fxa-profile/ready ] || [ -f /run/fxa-profile/failed ]'; r 'the boot script finished ready' '[ -f /run/fxa-profile/ready ]'"
   fi
   [ -n "${PIPE_STACK_DIR:-}" ] && echo "wait_for 84 'curl -sf --max-time 5 http://localhost:9000/__heartbeat__'; r 'the FxA stack answers on :9000' 'curl -sf --max-time 5 http://localhost:9000/__heartbeat__'"
+  # The team's own test (profiles/<team>/test.sh): what the team's work needs, past the boot.
+  local t="${SANDBOX_ROOT}/profiles/${PIPE_PROFILE:-}/test.sh"
+  [ -z "${PIPE_PROFILE:-}" ] || [ ! -f "$t" ] || echo "r 'the team test (profiles/${PIPE_PROFILE}/test.sh) passes' 'echo $(base64 < "$t" | tr -d '\n') | base64 -d | timeout 900 bash'"
   for h in ${PIPE_EGRESS_EXTRA:-}; do echo "r 'egress to ${h} is open' 'curl -s -o /dev/null --max-time 10 https://${h}'"; done
   echo "r 'a host the team did not approve is blocked' '! curl -s -o /dev/null --max-time 8 https://example.com'"
   for k in ${PIPE_TEAM_SKILLS:-}; do echo "r 'skill ${k} is installed' '[ -d ~/.claude/skills/${k} ]'"; done

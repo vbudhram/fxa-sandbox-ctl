@@ -115,7 +115,7 @@ _pipeline_load_record() {
   while IFS=$'\t' read -r k v; do
     case "$k" in
       REPO) PIPE_REPOS+=("$v") ;;
-      PIPE_LABEL|PIPE_BASE_BRANCH|PIPE_STACK_DEFAULT|PIPE_REPO_ALIASES|PIPE_STACK_DIR|PIPE_VM_BACKEND|PIPE_ANDROID|PIPE_DESKTOP_URL|PIPE_EGRESS_EXTRA|PIPE_MCP|PIPE_JIRA_PROJECT|PIPE_PR_OPEN|PIPE_PR_TEAM|PIPE_PR_LABELS|PIPE_MAX_LAUNCHES_PER_DAY|PIPE_TEAM_SKILLS|PIPE_BOOT_SCRIPT|PIPE_BOOT_SHA256|PIPE_JIRA_SECRET|PIPE_TEAM_USD_DAY|PIPE_TEAM_USD_MONTH|PIPE_RUNTIME_SECRETS|PIPE_SECRET_TICKETS|PIPE_QUEUE_LABEL|PIPE_LABEL_PREFIX|PIPE_MERGE_USAGE|PIPE_JIRA_BOARD|PIPE_JIRA_SPRINT_MATCH|PIPE_INFRA_CHECKS|PIPE_MAX_LAUNCHES_GCE|PIPE_APPEND_REPOS|PIPE_REVIEW_ROUNDS|PIPE_ADMIN_REVIEW_ROUNDS|PIPE_REVIEW_QUIET_S|PIPE_RERUN_INFRA|PIPE_SQUASH_REBASE|PIPE_JIRA_DONE_STATUS|PIPE_RUN_SECONDS|PIPE_STALL_MINUTES|PIPE_SLACK_CHANNELS|PIPE_RELEASE_WORKFLOW|PIPE_SMOKE_WORKFLOW)
+      PIPE_LABEL|PIPE_BASE_BRANCH|PIPE_STACK_DEFAULT|PIPE_REPO_ALIASES|PIPE_STACK_DIR|PIPE_NO_STACK|PIPE_VM_BACKEND|PIPE_ANDROID|PIPE_DESKTOP_URL|PIPE_EGRESS_EXTRA|PIPE_MCP|PIPE_JIRA_PROJECT|PIPE_PR_OPEN|PIPE_PR_TEAM|PIPE_PR_LABELS|PIPE_MAX_LAUNCHES_PER_DAY|PIPE_TEAM_SKILLS|PIPE_BOOT_SCRIPT|PIPE_BOOT_SHA256|PIPE_JIRA_SECRET|PIPE_TEAM_USD_DAY|PIPE_TEAM_USD_MONTH|PIPE_RUNTIME_SECRETS|PIPE_SECRET_TICKETS|PIPE_QUEUE_LABEL|PIPE_LABEL_PREFIX|PIPE_MERGE_USAGE|PIPE_JIRA_BOARD|PIPE_JIRA_SPRINT_MATCH|PIPE_INFRA_CHECKS|PIPE_MAX_LAUNCHES_GCE|PIPE_APPEND_REPOS|PIPE_REVIEW_ROUNDS|PIPE_ADMIN_REVIEW_ROUNDS|PIPE_REVIEW_QUIET_S|PIPE_RERUN_INFRA|PIPE_SQUASH_REBASE|PIPE_JIRA_DONE_STATUS|PIPE_RUN_SECONDS|PIPE_STALL_MINUTES|PIPE_SLACK_CHANNELS|PIPE_RELEASE_WORKFLOW|PIPE_SMOKE_WORKFLOW)
         printf -v "$k" '%s' "$v" ;;
       *) echo "ERROR: team record ${name}: unexpected key ${k}" >&2; return 1 ;;
     esac
@@ -126,6 +126,11 @@ _pipeline_load_record() {
     || { echo "ERROR: could not write the prompts of team ${name}" >&2; return 1; }
 }
 
+# _pipe_runner_save <name>...   Note each runner setting's value (or that it is unset) before a load changes it.
+_pipe_runner_save() {
+  local n; for n in "$@"; do _FXA_RUNNER_LOADED="${_FXA_RUNNER_LOADED:+$_FXA_RUNNER_LOADED }${n}${!n+=${!n}}"; done
+}
+
 pipeline_load() {
   local name="${1:-$FXA_PIPELINE}" asked conf=""
   # A child inherits the FXA_REPO its parent's load exported; only a repo set by hand overrides.
@@ -134,6 +139,12 @@ pipeline_load() {
   [ -n "${FXA_WORKTREE_BASE:-}" ] && [ "$FXA_WORKTREE_BASE" = "${_FXA_BASE_LOADED:-}" ] && unset FXA_WORKTREE_BASE
   [ -n "${FXA_SHARED_WORKTREE_NAME:-}" ] && [ "$FXA_SHARED_WORKTREE_NAME" = "${_FXA_POOL_LOADED:-}" ] && unset FXA_SHARED_WORKTREE_NAME
   [ -n "${FXA_SECRETS_SOURCE:-}" ] && [ "$FXA_SECRETS_SOURCE" = "${_FXA_SECRETS_LOADED:-}" ] && unset FXA_SECRETS_SOURCE
+  # A load starts clean: only the PIPE_* keys set before the first load (by hand, .env) stay,
+  # and the runner settings that the last load changed get their old values back.
+  [ -n "${_PIPE_KEEP+x}" ] || _PIPE_KEEP=" $(compgen -v PIPE_ | tr '\n' ' ')"
+  local _k; for _k in $(compgen -v PIPE_); do [[ "$_PIPE_KEEP" == *" $_k "* ]] || unset "$_k"; done
+  for _k in ${_FXA_RUNNER_LOADED:-}; do if [[ "$_k" == *=* ]]; then printf -v "${_k%%=*}" '%s' "${_k#*=}"; else unset "$_k"; fi; done
+  export _FXA_RUNNER_LOADED=""
   # Only a secret team's record sets these: a later load in the same shell (a subshell loop over teams)
   # must not keep a secret team's flag, labels or queue.
   [ -z "${PIPE_SECRET_TICKETS:-}" ] || unset PIPE_LABEL_PREFIX PIPE_QUEUE_JQL
@@ -172,9 +183,13 @@ pipeline_load() {
   fi
   PIPE_NAME="$asked"
   # A team that works on Android (PIPE_ANDROID=1): every runner it starts is an Android runner.
-  if [ "${PIPE_ANDROID:-}" = 1 ]; then android_runner_env; fi
+  if [ "${PIPE_ANDROID:-}" = 1 ]; then
+    _pipe_runner_save FXA_ANDROID FXA_GCE_MACHINE_TYPE FXA_GCE_IMAGE FXA_GCE_NESTED FXA_GCE_MACHINE_FALLBACK FXA_GCE_DISK_GB; android_runner_env
+  fi
   # A team with profiles/<team>/image.sh runs on its own image (image build --team <team>).
-  [ ! -f "${SANDBOX_ROOT}/profiles/${PIPE_PROFILE:-$name}/image.sh" ] || export FXA_GCE_IMAGE="fxa-dev-${PIPE_PROFILE:-$name}" FXA_TEAM_IMAGE=1
+  if [ -f "${SANDBOX_ROOT}/profiles/${PIPE_PROFILE:-$name}/image.sh" ]; then
+    _pipe_runner_save FXA_GCE_IMAGE FXA_TEAM_IMAGE; export FXA_GCE_IMAGE="fxa-dev-${PIPE_PROFILE:-$name}" FXA_TEAM_IMAGE=1
+  fi
   # PIPE_REPOS: one row per repo, "slug path role [base]", role work, dep, data or ref; base
   # defaults to PIPE_BASE_BRANCH. The first work row is the session's repo; the old single values
   # come from the rows. Every work row goes in PIPE_WORK_ROWS ("slug path [base]"): what a stack may pick.

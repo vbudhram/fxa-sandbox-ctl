@@ -476,6 +476,8 @@ def env(rec):
         want = str(rec["stack"].get("repo", "mozilla/fxa")).lower()
         fxa = next(r for r in repos if r["slug"].lower() == want)  # check() compares lowercase too
         yield "PIPE_STACK_DIR", fxa.get("path", default_path(fxa["slug"]))
+    else:
+        yield "PIPE_NO_STACK", "1"
     run = rec.get("runner", {})
     yield "PIPE_VM_BACKEND", run.get("backend", "gce")
     if run.get("android"):

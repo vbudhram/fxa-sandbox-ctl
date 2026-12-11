@@ -172,6 +172,8 @@ probe() { ( PIPE_PROFILE=pt PIPE_REPOS=("example/w /home/agent/w work main" "moz
   PIPE_EGRESS_EXTRA="static.crates.io"; PIPE_TEAM_SKILLS="fxa-stack"; PIPE_BOOT_SCRIPT=pt; _teams_probe_script ); }
 check "the test checks each repo, the boot, the stack, each approved host, a blocked host and each skill" "2|1|1|1|1|1" \
   "$(probe | grep -c "^r 'repo ")|$(probe | grep -c 'the boot script finished ready')|$(probe | grep -c ':9000/__heartbeat__.;')|$(probe | grep -c 'egress to static.crates.io')|$(probe | grep -c 'example.com')|$(probe | grep -c 'skill fxa-stack')"
+check "a team with a test.sh gets it as a probe row, and a team with none does not" "1|0" \
+  "$( ( PIPE_PROFILE=merino _teams_probe_script ) | grep -c 'the team test')|$(probe | grep -c 'the team test')"
 check "the probe script is valid shell, and a host it did not approve counts as blocked only when the request fails" "0" \
   "$(probe | bash -n; echo $?)"
 check "a second work repo, which a session clones only when it picks it, is not probed at boot" "1|0|1" \

@@ -130,4 +130,11 @@ FXA_EGRESS_ALLOW_ALL=1 fw_run >/dev/null; FXA_EGRESS_ALLOW_ALL=0
 check "an allow-all run leaves IPv6 open" "-A OUTPUT -o lo -j ACCEPT" "$(paste -sd'|' "$fw/ip6tables.rules")"
 rm -rf "$log" "$fake" "$bin" "$fw"
 
+# fxa-dns-refused (templates/agent-dns.sh): the asked names that are not on the list, plain names only.
+d="$(mktemp -d)"; printf 'server=/crates.io/1.1.1.1\n' > "$d/conf"
+printf 'Dec 11 04:14:34 dnsmasq[1]: query[%s] %s from 127.0.0.1\n' A ads.mozilla.org AAAA ads.mozilla.org A index.crates.io A notcrates.io A '$(id).evil' A ads.mozilla.org.c.proj.internal > "$d/log"
+check "the refused names: most asked first, none from the list, none that is not a plain name" "ads.mozilla.org notcrates.io" \
+  "$(sed -n '/^cat > \/usr\/local\/bin\/fxa-dns-refused/,/^H$/p' "$(dirname "$0")/../templates/agent-dns.sh" | sed '1d;$d' | sed "s|/run/fxa-agent-dns.conf|$d/conf|; s|/var/log/fxa-agent-dns.log|$d/log|" | sh | paste -sd' ' -)"
+rm -rf "$d"
+
 exit "$fail"

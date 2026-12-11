@@ -15,6 +15,7 @@ up="$(awk '/^nameserver/ { print $2; exit }' /etc/resolv.conf)"
 [ -n "$up" ] || { echo "egress: no nameserver in /etc/resolv.conf" >&2; exit 1; }
 conf=/run/fxa-agent-dns.conf pid=/run/fxa-agent-dns.pid
 { echo "listen-address=127.0.0.2"; echo "bind-interfaces"; echo "no-resolv"; echo "no-hosts"; echo "cache-size=1000"
+  echo "log-queries"; echo "log-facility=/var/log/fxa-agent-dns.log"
   for d in "$@" github.com githubusercontent.com githubassets.com anthropic.com; do
     [[ "$d" =~ ^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$ ]] && echo "server=/${d}/${up}"
   done; } > "$conf"
@@ -54,3 +55,14 @@ fi
 sudo -u agent getent ahostsv4 github.com >/dev/null 2>&1 \
   || { sleep 2; sudo -u agent getent ahostsv4 github.com >/dev/null 2>&1; } \
   || { echo "egress: the agent's DNS filter does not resolve github.com" >&2; exit 1; }
+
+# fxa-dns-refused: the names the agent asked for that are not on the list, most asked first.
+# A team admin sees them after the session and can approve a host. The log starts after the asserts above.
+cat > /usr/local/bin/fxa-dns-refused <<'H'
+#!/bin/sh
+allow="$(sed -n 's|^server=/\(.*\)/.*|\1|p' /run/fxa-agent-dns.conf | sed 's/[.]/[.]/g' | paste -sd'|' -)"
+# .internal: the resolver's search-list copies of each name, and the metadata server.
+awk '$5 ~ /^query\[/ { print $6 }' /var/log/fxa-agent-dns.log 2>/dev/null | grep -E '^[a-z0-9.-]+$' | grep -v '[.]internal$' \
+  | grep -vE "(^|[.])(${allow})\$" | sort | uniq -c | sort -rn | awk '{ print $2 }' | head -20
+H
+chmod 755 /usr/local/bin/fxa-dns-refused; : > /var/log/fxa-agent-dns.log
