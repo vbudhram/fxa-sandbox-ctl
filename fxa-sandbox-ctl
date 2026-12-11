@@ -106,6 +106,7 @@ COMMANDS:
   stop <name>                  Stop and remove an agent
   stop --all                   Stop and remove all agents
   image build                  Build the golden VM image (one-time setup)
+  image build --team <team>    Build a team's own image: the golden image plus profiles/<team>/image.sh
   image status                 Check if the golden image exists
   secrets <worktree>           Copy per-developer secrets (.env, key.json, ...)
                                from the main FxA repo into a worktree. Auto-run
@@ -1253,7 +1254,7 @@ cmd_image() {
         echo "Run: brew install hashicorp/tap/packer"
         return 1
       fi
-      vm_image_build "${2:-}"
+      vm_image_build "${2:-}" "${3:-}"
       ;;
     status)
       if vm_image_exists; then

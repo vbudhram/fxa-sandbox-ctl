@@ -13,6 +13,9 @@ load() { bash -c 'cd "$1/.." && source lib/config.sh >/dev/null 2>&1; source lib
 lt="$(mktemp -d)"; printf '{ "schema": 1, "name": "andr", "repos": [ { "slug": "mozilla/fxa", "role": "work" } ], "stack": { "kind": "fxa" }, "runner": { "android": true } }' > "$lt/andr.json"
 check "an Android team runs on the Android runner" "1|1|n2-standard-8|fxa-dev-android|c3-standard-8" "$(HOME="$lt" FXA_TEAMS_DIR="$lt" load andr)"; rm -rf "$lt"
 check "the FxA team keeps its runner" "||c4a-standard-4|fxa-dev-base|" "$(load fxa | cut -d'|' -f1-4)|"
+# profiles/merino/image.sh is in the repo, so the record team merino runs on its own image.
+lt="$(mktemp -d)"; printf '{ "schema": 1, "name": "merino", "repos": [ { "slug": "mozilla-services/merino-py", "role": "work" } ], "stack": { "kind": "none" }, "prompts": { "goal_md": "g" } }' > "$lt/merino.json"
+check "a team with an image.sh runs on its own image" "fxa-dev-merino" "$(HOME="$lt" FXA_TEAMS_DIR="$lt" load merino | cut -d'|' -f4)"; rm -rf "$lt"
 
 # The pattern goes through a variable: bash 3.2 brace-expands it inside "$(...)".
 pat='/^_vm_skill_allowlist() {/,/^}/p'; eval "$(sed -n "$pat" "$here/agent.sh")"

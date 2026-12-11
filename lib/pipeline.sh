@@ -173,6 +173,8 @@ pipeline_load() {
   PIPE_NAME="$asked"
   # A team that works on Android (PIPE_ANDROID=1): every runner it starts is an Android runner.
   if [ "${PIPE_ANDROID:-}" = 1 ]; then android_runner_env; fi
+  # A team with profiles/<team>/image.sh runs on its own image (image build --team <team>).
+  [ ! -f "${SANDBOX_ROOT}/profiles/${PIPE_PROFILE:-$name}/image.sh" ] || export FXA_GCE_IMAGE="fxa-dev-${PIPE_PROFILE:-$name}" FXA_TEAM_IMAGE=1
   # PIPE_REPOS: one row per repo, "slug path role [base]", role work, dep, data or ref; base
   # defaults to PIPE_BASE_BRANCH. The first work row is the session's repo; the old single values
   # come from the rows. Every work row goes in PIPE_WORK_ROWS ("slug path [base]"): what a stack may pick.

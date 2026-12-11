@@ -107,21 +107,27 @@ _gce_zone_order() {
 
 vm_image_list()   { _gce compute images list --filter "family=${FXA_GCE_IMAGE}" --format 'value(name,creationTimestamp)'; }
 vm_image_exists() { _gce compute images describe-from-family "$FXA_GCE_IMAGE" >/dev/null 2>&1; }
-# vm_image_build [--android]   --android: the fxa-dev-android image (amd64, the Android SDK, an
-#   emulator and a Fenix build), on an x86 build machine with a bigger disk.
+# vm_image_build [--android | --team <team>]   --android: the fxa-dev-android image (amd64, the
+#   Android SDK, an emulator and a Fenix build), on an x86 build machine with a bigger disk.
+#   --team: fxa-dev-<team>, the base image plus profiles/<team>/image.sh (packer/team.pkr.hcl).
 vm_image_build() {
+  local pkr=fxa-dev.pkr.hcl
   # The family is FXA_GCE_IMAGE, so a test build (fxa-dev-test) does not reach the live runners.
   local -a extra=(-var "vm_name=${FXA_GCE_IMAGE:-fxa-dev-base}") types=(c4a-highcpu-4 ${FXA_GCE_MACHINE_FALLBACK-t2a-standard-4})
   if [ "${1:-}" = --android ]; then
     extra=(-var "vm_name=${FXA_GCE_IMAGE_ANDROID}" -var source_image_family=ubuntu-2404-lts-amd64
            -var android=true -var "disk_size_gb=${FXA_GCE_DISK_GB_ANDROID}")
     types=("$FXA_GCE_MACHINE_TYPE_ANDROID" ${FXA_GCE_MACHINE_FALLBACK_ANDROID-})
+  elif [ "${1:-}" = --team ]; then
+    [[ "${2:-}" =~ ^[a-z][a-z0-9-]{1,30}$ ]] && [ -f "${SANDBOX_ROOT}/profiles/$2/image.sh" ] \
+      || { echo "ERROR: image build --team needs a team with profiles/<team>/image.sh" >&2; return 1; }
+    pkr=team.pkr.hcl extra=(-var "team=$2" -var "disk_size_gb=${FXA_GCE_DISK_GB:-50}")
   fi
   command -v packer &>/dev/null || { echo "ERROR: Packer not installed. Run: brew install hashicorp/tap/packer" >&2; return 1; }
   # Pipeline mode: the stricter rules, for the rare launch that cannot send its own guide.
   vm_guide_build pipeline > "${SANDBOX_ROOT}/packer/.vm-agent-guide.md" || return 1
   cd "${SANDBOX_ROOT}/packer"
-  packer init fxa-dev.pkr.hcl
+  packer init "$pkr"
   # Only a stockout moves the build on: to the next zone, then to the runners' Arm
   # fallback type (c4a ran out in every us-central1 zone on 2026-10-03 and 10-08).
   local zone mt log; log="$(mktemp)"
@@ -131,7 +137,7 @@ vm_image_build() {
       # One statement, so errexit does not stop the stockout check below.
       local rc=0
       packer build -only 'googlecompute.*' -var "project=${FXA_GCE_PROJECT}" -var "zone=${zone}" \
-        -var "machine_type=${mt}" -var "disk_type=$(_gce_disk_type "$mt")" ${extra[@]+"${extra[@]}"} fxa-dev.pkr.hcl 2>&1 | tee "$log" || rc=${PIPESTATUS[0]}
+        -var "machine_type=${mt}" -var "disk_type=$(_gce_disk_type "$mt")" ${extra[@]+"${extra[@]}"} "$pkr" 2>&1 | tee "$log" || rc=${PIPESTATUS[0]}
       [ "$rc" -eq 0 ] && { rm -f "$log"; return 0; }
       grep -q 'STOCKOUT\|does not have enough resources' "$log" || { rm -f "$log"; return 1; }
       echo "  ${zone} is stocked out for ${mt}; trying the next."
