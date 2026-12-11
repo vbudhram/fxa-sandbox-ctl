@@ -138,7 +138,7 @@ pipeline_load() {
   # must not keep a secret team's flag, labels or queue.
   [ -z "${PIPE_SECRET_TICKETS:-}" ] || unset PIPE_LABEL_PREFIX PIPE_QUEUE_JQL
   unset PIPE_SECRET_TICKETS PIPE_QUEUE_LABEL PIPE_MERGE_USAGE PIPE_REVIEW_ROUNDS PIPE_ADMIN_REVIEW_ROUNDS PIPE_REVIEW_QUIET_S PIPE_RERUN_INFRA PIPE_SQUASH_REBASE PIPE_RUN_SECONDS PIPE_STALL_MINUTES PIPE_JIRA_DONE_STATUS PIPE_SLACK_CHANNELS \
-    PIPE_RELEASE_WORKFLOW PIPE_SMOKE_WORKFLOW
+    PIPE_RELEASE_WORKFLOW PIPE_SMOKE_WORKFLOW PIPE_STACK_DIR
   [[ "$name" =~ ^[a-z0-9][a-z0-9-]*$ ]] || { echo "ERROR: bad profile name '${name}'" >&2; return 1; }
   asked="$name"
   # FxA from its record: on a host with FXA_FXA_RECORD=1 (the canary), or once the conf is gone.

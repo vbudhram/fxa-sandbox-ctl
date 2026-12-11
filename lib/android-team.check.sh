@@ -15,7 +15,8 @@ check "an Android team runs on the Android runner" "1|1|n2-standard-8|fxa-dev-an
 check "the FxA team keeps its runner" "||c4a-standard-4|fxa-dev-base|" "$(load fxa | cut -d'|' -f1-4)|"
 # profiles/merino/image.sh is in the repo, so the record team merino runs on its own image.
 lt="$(mktemp -d)"; printf '{ "schema": 1, "name": "merino", "repos": [ { "slug": "mozilla-services/merino-py", "role": "work" } ], "stack": { "kind": "none" }, "prompts": { "goal_md": "g" } }' > "$lt/merino.json"
-check "a team with an image.sh runs on its own image" "fxa-dev-merino" "$(HOME="$lt" FXA_TEAMS_DIR="$lt" load merino | cut -d'|' -f4)"; rm -rf "$lt"
+check "a team with an image.sh runs on its own image" "fxa-dev-merino" "$(HOME="$lt" FXA_TEAMS_DIR="$lt" load merino | cut -d'|' -f4)"
+check "a team with no stack does not keep the stack of the team loaded before it" "" "$(cd "$here/.." && HOME="$lt" FXA_TEAMS_DIR="$lt" bash -c 'source lib/config.sh >/dev/null 2>&1; source lib/pipeline.sh; PIPE_STACK_DIR=/home/agent/fxa; pipeline_load merino >/dev/null 2>&1; echo "${PIPE_STACK_DIR:-}"')"; rm -rf "$lt"
 
 # The pattern goes through a variable: bash 3.2 brace-expands it inside "$(...)".
 pat='/^_vm_skill_allowlist() {/,/^}/p'; eval "$(sed -n "$pat" "$here/agent.sh")"
