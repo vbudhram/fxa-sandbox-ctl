@@ -37,6 +37,8 @@ sha="$(printf '%s' "$good" | session_jira_draft agent-a1 --stdin | jq -r .sha)"
 new="$(session_jira_file agent-a1 "$sha" U1 'Pat Doe' pat@example.com --fixme)"
 check "a filed draft gets a fake key, with its labels and the trailer" "FXA-90001|agent-session,ai-fixme|Filed from Slack by Pat Doe." \
   "$new|$(acli jira workitem view FXA-90001 --json | jq -r '.fields.labels | join(",")')|$(acli jira workitem view FXA-90001 --json | jq -r '.fields.description' | tail -1)"
+check "the pipeline's label read comes from the store, and any other REST call still fails" "yes|no|1" \
+  "$(jira_has_label FXA-90001 ai-fixme && echo yes || echo no)|$(jira_has_label FXA-90001 nope && echo yes || echo no)|$(_jira_rest GET /rest/api/3/myself >/dev/null 2>&1; echo $(( $? != 0 )))"
 check "the next draft lists it as a likely duplicate" "FXA-90001" \
   "$(printf '%s' '{"type":"Task","summary":"Slow networks break sign-in","description":"x"}' | session_jira_draft agent-a2 --stdin | jq -r '.dups[0].key')"
 check "undo closes it as Cancelled, a status FxA's Jira has, and the next search leaves it out" "0|Cancelled|0" \

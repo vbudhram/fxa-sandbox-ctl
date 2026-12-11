@@ -4,6 +4,13 @@
 set -euo pipefail
 dir="${FAKE_JIRA_DIR:-$HOME/.fxa-fake-jira}"; mkdir -p "$dir"
 printf '%s\t%s\n' "$(date -u +%FT%TZ)" "$*" >> "$dir/calls.log"
+# rest <path>: the controller's REST read of one ticket (_jira_rest), as Jira gives it. No other REST path.
+if [ "${1:-}" = rest ]; then
+  [[ "${2:-}" =~ ^/rest/api/3/issue/([A-Z][A-Z0-9]*-[0-9]+)(\?.*)?$ ]] && [ -f "$dir/${BASH_REMATCH[1]}.json" ] || exit 22
+  jq '{key, fields: {summary, description, labels, status: {name: .status}, issuetype: {name: .type}, project: {key: .project},
+    comment: {comments: [.comments[] | {body: ., author: {displayName: "fake"}}]}}, changelog: {histories: []}}' "$dir/${BASH_REMATCH[1]}.json"
+  exit 0
+fi
 a="${1:-} ${2:-} ${3:-}"; shift 2 || true; [[ "$a" == "jira workitem comment" ]] && shift; shift || true
 key="" jql="" json=0 body="" status="" project="" type="" summary="" desc="" desc_set=0 label="" add="" rm=""
 while [ $# -gt 0 ]; do

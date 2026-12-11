@@ -45,6 +45,7 @@ check "the relock merges master, takes master's Cargo.lock, and cargo re-resolve
 check "the relock refuses a package-lock.json conflict" "1" "$(gh_relock FXA-2 >/dev/null 2>&1; echo $?)"
 # A PR a person moved to a release branch is checked against that branch, never the team base.
 check "a PR on train-1 has train-1 as its base; a key with no PR has the team base" "train-1|master" "$(gh_pr_base FXA-3)|$(gh_pr_base FXA-2)"
+check "a read-only team has the team base, with no call to GitHub" "master" "$(gh() { return 1; }; PIPE_PR_OPEN=0 gh_pr_base FXA-3)"
 check "a PR on train-1 that conflicts only with master merges clean" "" "$(gh_conflicts FXA-3)"
 check "a PR base that GitHub cannot read stops the conflict check and the relock" "1|1" \
   "$(GH_FAIL=1 gh_conflicts FXA-3 >/dev/null 2>&1; echo $?)|$(GH_FAIL=1 gh_relock FXA-1 >/dev/null 2>&1; echo $?)"

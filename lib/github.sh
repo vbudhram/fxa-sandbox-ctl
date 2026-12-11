@@ -532,6 +532,8 @@ _gh_lockfile_re() {
 #   cannot say: a PR moved to a release branch must never get the team base merged in.
 gh_pr_base() {
   local key="${1:-}" br="" json="" b=""
+  # A read-only team opens no PR, and its gh has no token to ask with.
+  [ "${PIPE_PR_OPEN:-1}" != 0 ] || { printf '%s\n' "${PIPE_BASE_BRANCH:-main}"; return 0; }
   br="$(worktree_branch_for "$key")" || return 1
   json="$(_retry gh pr list --repo "${PIPE_REPO_SLUG:-}" --state open --head "$br" \
             --json baseRefName,isCrossRepository 2>/dev/null)" || { echo "ERROR: cannot read the base of ${key}'s PR" >&2; return 1; }

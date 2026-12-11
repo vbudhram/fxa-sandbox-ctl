@@ -94,6 +94,8 @@ acli() { _retry _acli_once "$@"; }
 # _jira_rest <method> <path> [curl args]   The body on stdout; an HTTP error returns nonzero.
 _jira_rest() {
   local m="$1" p="$2" base; shift 2; base="$(_jira_api)" || return 1
+  # The dev fake Jira: one ticket's read comes from its store; every other REST call fails, as before.
+  if [ "${FXA_FAKE_JIRA:-}" = 1 ]; then [ "$m" = GET ] && command acli rest "$p" 2>/dev/null; return; fi
   printf 'user = "%s"\n' "$PIPE_JIRA_BASIC" | curl -sSf -K - --max-time 30 -X "$m" -H 'Accept: application/json' "$@" "${base}${p}" 2>/dev/null
 }
 _jira_rest_json() { local m="$1" p="$2"; shift 2; _jira_rest "$m" "$p" -H 'Content-Type: application/json' --data "$@"; }
