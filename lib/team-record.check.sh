@@ -292,6 +292,8 @@ check "the board, the sprint, the infra rules and the runner cap reach the loade
   "$(f4 "$ok4" | awk -F'\t' '/^PIPE_JIRA_BOARD|^PIPE_JIRA_SPRINT_MATCH|^PIPE_INFRA_CHECKS|^PIPE_MAX_LAUNCHES_GCE/{print $2}' | paste -sd'|' -)"
 check "pr.rerun_infra: false turns the rerun off, true or no key leaves it on, a string is refused" "0|||1" \
   "$(f4 ', "pr": { "rerun_infra": false }' | sed -n 's/^PIPE_RERUN_INFRA\t//p')|$(f4 ', "pr": { "rerun_infra": true }' | grep -c '^PIPE_RERUN_INFRA' | grep -v '^0$')|$(f4 '' | grep -c '^PIPE_RERUN_INFRA' | grep -v '^0$')|$(f4 ', "pr": { "rerun_infra": "no" }' | grep -c 'pr.rerun_infra')"
+check "pr.title_key: true puts the ticket's key first in the PR title, and only for a ticket" "1|0|[DISCO-7] fix(x): y|fix(x): y|fix(x): y" \
+  "$(f4 ', "pr": { "title_key": true }' | sed -n 's/^PIPE_PR_TITLE_KEY\t//p')|$(f4 '' | grep -c '^PIPE_PR_TITLE_KEY')|$(eval "$(sed -n '/^_finish_pr_title() {/,/^}/p' "$root/lib/finish.sh")"; { PIPE_PR_TITLE_KEY=1 _finish_pr_title DISCO-7 'fix(x): y'; PIPE_PR_TITLE_KEY=1 _finish_pr_title agent-ab12 'fix(x): y'; _finish_pr_title DISCO-7 'fix(x): y'; } | paste -sd'|' -)"
 check "pr.squash_rebase: true turns the squash on, false or no key leaves it off, a string is refused" "1|||1" \
   "$(f4 ', "pr": { "squash_rebase": true }' | sed -n 's/^PIPE_SQUASH_REBASE\t//p')|$(f4 ', "pr": { "squash_rebase": false }' | grep -c '^PIPE_SQUASH_REBASE' | grep -v '^0$')|$(f4 '' | grep -c '^PIPE_SQUASH_REBASE' | grep -v '^0$')|$(f4 ', "pr": { "squash_rebase": "yes" }' | grep -c 'pr.squash_rebase')"
 check "jira.done_status, caps.run_minutes and caps.stall_minutes reach the loader; values out of range are refused" "In Review|3600|30|3" \

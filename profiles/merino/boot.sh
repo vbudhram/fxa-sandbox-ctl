@@ -50,6 +50,10 @@ grep -q '^# Merino: Rust' /etc/agent-env.sh 2>/dev/null || cat >> /etc/agent-env
 export RUSTUP_HOME=$RH CARGO_HOME=/home/agent/.cargo PATH=$CH/bin:\$PATH
 ENV
 
+# The base image points VIRTUAL_ENV at FxA's glean venv: uv warns, and mypy by hand then differs from the moon task.
+grep -q '^# Merino: no FxA venv' /etc/agent-env.sh 2>/dev/null \
+  || printf '# Merino: no FxA venv (profiles/merino/boot.sh).\nunset VIRTUAL_ENV\n' >> /etc/agent-env.sh || die "could not write /etc/agent-env.sh"
+
 step "uv sync (Python from .python-version, and the merino-ext build; a few minutes)"
 sudo -u agent -H bash -c "cd $S && source /etc/agent-env.sh && uv sync --frozen --all-groups --all-packages" < /dev/null > /var/log/merino-sync.log 2>&1 \
   || die "uv sync failed (see /var/log/merino-sync.log)"

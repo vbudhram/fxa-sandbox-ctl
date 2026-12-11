@@ -247,6 +247,8 @@ check "the first prompt ships an asked-for change and acts on a clear request" "
 # A turn with no code change runs no tests; a code change reruns only the stale rows.
 check "the first prompt: no tests for a turn with no change, --stale after a fix" "1|1|1" \
   "$(SANDBOX_ROOT="$(cd "$(dirname "$0")/.." && pwd)" _session_first_prompt | grep -c 'changes no file in the repo needs no test plan')|$(SANDBOX_ROOT="$(cd "$(dirname "$0")/.." && pwd)" _session_first_prompt | grep -c '/fxa-verify --stale')|$(SANDBOX_ROOT="$(cd "$(dirname "$0")/.." && pwd)" _session_first_prompt | grep -c 'turn changed no code')"
+check "a team with no FxA stack gets its own checks, not FxA's test plan, verify or stack skills" "1|0|1" \
+  "$(fp() { SANDBOX_ROOT="$(cd "$(dirname "$0")/.." && pwd)" PIPE_NO_STACK=1 _session_first_prompt; }; { fp | grep -c 'your CLAUDE.md names for this team'; fp | grep -c 'fxa-test-plan\|fxa-verify\|fxa-stack\|FxA engineer'; fp | grep -c 'changes no file in the repo needs no test plan'; } | paste -sd'|' -)"
 check "the first prompt names !usage and runs nothing" "1|" "$(SANDBOX_ROOT="$(cd "$(dirname "$0")/.." && pwd)" _session_first_prompt 2>"$tmp/fp.err" | grep -c 'point to `!usage`')|$(cat "$tmp/fp.err")"
 
 # The live file count comes from git on the runner, so edits made with a script count too.

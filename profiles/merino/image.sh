@@ -45,6 +45,8 @@ grep -q '^# Merino: rootless Docker' /etc/agent-env.sh || cat >> /etc/agent-env.
 # Merino: rootless Docker (profiles/merino/image.sh).
 export XDG_RUNTIME_DIR=/run/user/$(id -u) DOCKER_HOST=unix:///run/user/$(id -u)/docker.sock
 ENV
+# The base image's VIRTUAL_ENV is FxA's glean venv; boot.sh does the same for a runner from an older image.
+grep -q '^# Merino: no FxA venv' /etc/agent-env.sh || printf '# Merino: no FxA venv (profiles/merino/image.sh).\nunset VIRTUAL_ENV\n' >> /etc/agent-env.sh
 sudo -u agent -H bash -c "source /etc/agent-env.sh && dockerd-rootless-setuptool.sh install" < /dev/null
 for _ in $(seq 30); do sudo -u agent -H bash -c "source /etc/agent-env.sh && docker info" > /dev/null 2>&1 && break; sleep 2; done
 sudo -u agent -H bash -c "source /etc/agent-env.sh && docker info --format 'docker {{.ServerVersion}}, rootless: {{.SecurityOptions}}'" < /dev/null

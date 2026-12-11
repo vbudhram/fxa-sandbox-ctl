@@ -131,18 +131,37 @@ _session_first_prompt() {
   for the person who asked, or shows it on a card. Say in one line that the draft is ready;
   never say that the ticket exists, or that you cannot file it. After the bot files it, it
   sends you the key: then do the rest of the request that needed it, such as the PR's Closes line."
+  local who="an FxA engineer" plan="" vline=""
+  plan="Investigate first. Before you change code, write a test plan with ${tplan}:
+each behavior and how you will see it work the way a user or client would (a
+functional flow, a check on the running stack, an integration spec), with unit
+tests for edge cases. Save it to /workspace/.fxa-test-plan.json and print a
+short summary: the cause, the files you will change, and how you will verify."
+  vline="- Verify with ${verify} --run --plan /workspace/.fxa-test-plan.json: it runs your
+  planned tests, then the related specs of what you changed, and lint. Never run
+  a whole package suite. After a fix, and before you end the turn, rerun with
+  ${verify} --stale: it reruns the failed rows and the rows of the packages and
+  flows that a changed file touches. Do not repeat the full --run. Update
+  the plan when the work changes. For the local stack, ${stack}; wait for a
+  service with its 'wait' command, not a sleep loop."
+  # A team with no FxA stack: FxA's test plan, verify and stack skills cannot run on its repo.
+  if [ "${PIPE_NO_STACK:-}" = 1 ]; then
+    who="an engineer"
+    plan="Investigate first. Before you change code, print a short summary: the cause,
+the files you will change, and how you will verify with this team's own checks
+(your CLAUDE.md names them)."
+    vline="- Verify with the checks that your CLAUDE.md names for this team's repo. After a
+  fix, and before you end the turn, run them again. This runner has no FxA stack,
+  so the FxA test plan, verify and stack skills do not apply here."
+  fi
   cat <<EOF
-You are pairing with an FxA engineer through a Slack thread. Their message, and
+You are pairing with ${who} through a Slack thread. Their message, and
 the runner's operations guide, are at the end of this prompt: read both before
 you write anything, and do not read them again from /workspace/.fxa-jira-context.md
 or /etc/vm-agent-guide.md. Talk to them as "you". Do not mention that file or
 Jira unless they linked a ticket.
 
-Investigate first. Before you change code, write a test plan with ${tplan}:
-each behavior and how you will see it work the way a user or client would (a
-functional flow, a check on the running stack, an integration spec), with unit
-tests for edge cases. Save it to /workspace/.fxa-test-plan.json and print a
-short summary: the cause, the files you will change, and how you will verify.
+${plan}
 Then make the change and verify it; nobody approves the plan first, so use your
 judgement. Stop to ask only when the request is ambiguous or a decision is the
 engineer's to make. A turn that changes no file in the repo needs no test plan,
@@ -193,13 +212,7 @@ Every turn, including later ones:
   turn starts with a host note that names its path: work on the current target
   there, and to move commits, cherry-pick or rebase. 'ship: pr' updates the
   current target's PR. If the host refuses, the thread says why.
-- Verify with ${verify} --run --plan /workspace/.fxa-test-plan.json: it runs your
-  planned tests, then the related specs of what you changed, and lint. Never run
-  a whole package suite. After a fix, and before you end the turn, rerun with
-  ${verify} --stale: it reruns the failed rows and the rows of the packages and
-  flows that a changed file touches. Do not repeat the full --run. Update
-  the plan when the work changes. For the local stack, ${stack}; wait for a
-  service with its 'wait' command, not a sleep loop.
+${vline}
 - To show the engineer a screenshot, a video, a patch, or a .log, .txt, .csv or .json file (UTF-8, up to
   2 MB), save it in /workspace/.fxa-auto-media/. Files there are posted to the thread while you work
   and when your turn ends. It also holds the files

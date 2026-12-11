@@ -902,7 +902,7 @@ _finish_push_and_pr() {
     echo "" >&2
     printf '  cd %q\n' "$worktree" >&2
     printf '  gh pr create --base %s --head %s --title %q --label %s --body-file %s\n' \
-      "${FXA_WORKTREE_BASE:-main}" "$branch" "$pr_title" "${FXA_PR_LABEL:-auto}" \
+      "${FXA_WORKTREE_BASE:-main}" "$branch" "$(_finish_pr_title "$issue" "$pr_title")" "${FXA_PR_LABEL:-auto}" \
       ".fxa-auto-pr-body.md" >&2
     echo "" >&2
     echo "Or pass --create-pr to your next 'jira' / 'finish' invocation to do it automatically." >&2
@@ -967,7 +967,7 @@ _This comment is from an AI agent._" >/dev/null 2>&1) || echo "  WARN: could not
   pr_url="$(cd "$worktree" && gh pr create ${FXA_PR_DRAFT:+--draft} \
     --base "${FXA_WORKTREE_BASE:-main}" \
     --head "$branch" \
-    --title "$pr_title" \
+    --title "$(_finish_pr_title "$issue" "$pr_title")" \
     --label "${FXA_PR_LABEL:-auto}" \
     ${media_args[@]+"${media_args[@]}"} \
     --body-file "$body_file" 2>&1)" || {
@@ -981,7 +981,7 @@ _This comment is from an AI agent._" >/dev/null 2>&1) || echo "  WARN: could not
     [ -n "$pr_url" ] || pr_url="$(cd "$worktree" && gh pr create ${FXA_PR_DRAFT:+--draft} \
       --base "${FXA_WORKTREE_BASE:-main}" \
       --head "$branch" \
-      --title "$pr_title" \
+      --title "$(_finish_pr_title "$issue" "$pr_title")" \
       --body-file "$body_file" 2>&1)" || {
       echo "ERROR: gh pr create failed:" >&2
       echo "$pr_url" >&2
@@ -1484,6 +1484,11 @@ _finish_pii_guard() {
 # _finish_soft_keys <own key>   stdin to stdout: another ticket's key gets a non-breaking hyphen (U+2011), so
 # Jira does not link the PR to it. The own key, a Closes/Fixes line and a key inside a URL stay as they are.
 # ponytail: only FXA, the team's project and the own key's project; add a project when a team cites another.
+# _finish_pr_title <issue> <title>   The PR's title: with pr.title_key, the ticket's key in brackets first. The commit subject stays plain.
+_finish_pr_title() {
+  if [ "${PIPE_PR_TITLE_KEY:-}" = 1 ] && [[ "$1" =~ ^[A-Z][A-Z0-9]*-[0-9]+$ ]]; then printf '[%s] %s\n' "$1" "$2"; else printf '%s\n' "$2"; fi
+}
+
 _finish_soft_keys() {
   local p="FXA"
   [[ "${PIPE_JIRA_PROJECT:-}" =~ ^[A-Z][A-Z0-9]*$ ]] && p="${p}|${PIPE_JIRA_PROJECT}"

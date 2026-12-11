@@ -292,7 +292,10 @@ def check(rec, name=None):
             bad.append("a team that takes secret tickets cannot list access.jira_prefixes: a Slack tag of a key starts the public team's session")
 
     pr = obj(rec.get("pr", {}), "pr", {"open", "reviewers", "users", "labels", "infra_checks", "review_rounds", "rerun_infra",
-                                        "admin_review_rounds", "review_quiet_minutes", "squash_rebase"})
+                                        "admin_review_rounds", "review_quiet_minutes", "squash_rebase", "title_key"})
+    # pr.title_key: true puts the ticket's key first in a PR title, as "[KEY-1] fix(x): ...", for a repo whose template asks for it.
+    if "title_key" in pr:
+        flag(pr["title_key"], "pr.title_key")
     # pr.squash_rebase: true makes a rebase round push one commit on the base, not a "Merge main into" commit.
     if "squash_rebase" in pr:
         flag(pr["squash_rebase"], "pr.squash_rebase")
@@ -523,6 +526,8 @@ def env(rec):
         yield "PIPE_INFRA_CHECKS", ",".join(pr["infra_checks"])
     if pr.get("rerun_infra") is False:
         yield "PIPE_RERUN_INFRA", "0"
+    if pr.get("title_key") is True:
+        yield "PIPE_PR_TITLE_KEY", "1"
     if pr.get("squash_rebase") is True:
         yield "PIPE_SQUASH_REBASE", "1"
     yield "PIPE_REVIEW_ROUNDS", str(pr.get("review_rounds", 2))
