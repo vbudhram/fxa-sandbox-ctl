@@ -45,8 +45,9 @@ rm -f "$FLAKY_MARK"; FLAKY_SECRET=fxa-github-app-key PATH="$t/bin:$PATH" bash "$
 check "a read that fails once at boot is tried again, and the files are written" "0|v-fxa-github-app-key" "$rc|$(cat "$C/github-app.pem")"
 printf 'old pem\n' > "$C/github-app.pem"
 PATH="$t/bin:$PATH" bash "$t/fxa-secrets.sh" >/dev/null 2>&1; rc=$?
-check "with every read, the files hold the new values" "0|v-fxa-slack-bot-token|v-fxa-github-app-key|ANTHROPIC_API_KEY=v-fxa-anthropic-api-key" \
-  "$rc|$(sed -n 's/^SLACK_BOT_TOKEN=//p' "$B")|$(cat "$C/github-app.pem")|$(grep '^ANTHROPIC' "$t/home/Desktop/working2/fxa-sandbox-ctl/.env")"
+check "with every read, the files hold the new values" "0|v-fxa-slack-bot-token|v-fxa-github-app-key" \
+  "$rc|$(sed -n 's/^SLACK_BOT_TOKEN=//p' "$B")|$(cat "$C/github-app.pem")"
+check "the API key is in llm-proxy.env and in no other file" "$C/llm-proxy.env" "$(grep -rl 'v-fxa-anthropic-api-key' "$t/home" | paste -sd' ' -)"
 mv "$C/bot.env.base" "$t/bb"; PATH="$t/bin:$PATH" bash "$t/fxa-secrets.sh" >/dev/null 2>&1; rc=$?
 check "a .env base that cannot be read stops it before any write" "1|v-fxa-slack-bot-token|B=1" "$( [ "$rc" = 0 ] && echo 0 || echo 1)|$(sed -n 's/^SLACK_BOT_TOKEN=//p' "$B")|$(head -1 "$B")"
 mv "$t/bb" "$C/bot.env.base"
@@ -58,7 +59,7 @@ check "the LLM proxy gets a file with the API key only, and its unit reads that 
   "$(cat "$C/llm-proxy.env")|$(grep -A8 'fxa-llm-proxy.service <<' "$here/manager-setup.sh" | grep -c 'EnvironmentFile=-$C/llm-proxy.env')|$(grep -A8 'fxa-llm-proxy.service <<' "$here/manager-setup.sh" | grep -c 'fxa-sandbox-ctl/.env')"
 E="$t/home/Desktop/working2/fxa-sandbox-ctl/.env"; cp "$E" "$t/ctl.env.good"
 FAIL_SECRET=fxa-anthropic-api-key HAVE=fxa-claude-token PATH="$t/bin:$PATH" bash "$t/fxa-secrets.sh" >/dev/null 2>&1; rc=$?
-check "no API key, only a setup-token: it stops, and the ctl .env keeps its API key" "1|same" "$([ "$rc" = 0 ] && echo 0 || echo 1)|$(cmp -s "$E" "$t/ctl.env.good" && echo same)"
+check "no API key, only a setup-token: it stops, and the ctl .env is not changed" "1|same" "$([ "$rc" = 0 ] && echo 0 || echo 1)|$(cmp -s "$E" "$t/ctl.env.good" && echo same)"
 HAVE="fxa-dashboard-hmac fxa-sentry-token" PATH="$t/bin:$PATH" bash "$t/fxa-secrets.sh" >/dev/null 2>&1
 cp "$C/dashboard-hmac" "$t/hmac.good"; cp "$C/mcp-gateway.env" "$t/gw.good"
 FAIL_SECRET=fxa-dashboard-hmac HAVE="fxa-sentry-token" PATH="$t/bin:$PATH" bash "$t/fxa-secrets.sh" >/dev/null 2>"$t/err"; rc=$?

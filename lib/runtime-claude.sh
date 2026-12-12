@@ -26,8 +26,8 @@ runtime_inject_auth() {
   local workspace_dir="$1" run="${2:-}"
   # With the run name, so a proxy run token needs no raw key in the ctl env. No credential stops the launch.
   _inject_claude_auth "$workspace_dir" "$run" && return 0
-  echo "NOTE: Set FXA_LLM_PROXY_URL, ANTHROPIC_API_KEY (billed per token) or CLAUDE_CODE_OAUTH_TOKEN"
-  echo "      (a subscription's 'claude setup-token') on the host to authenticate agents."
+  echo "NOTE: Set FXA_LLM_PROXY_URL on the host and run the LLM proxy (infra/llm-proxy/proxy.py):"
+  echo "      a runner gets a run token for the proxy, never a key."
   return 1
 }
 
@@ -104,6 +104,6 @@ runtime_attach_hook() {
   local workspace_dir="$1"
   # Only a tart mount carries the re-staged file to the runner; elsewhere it would sit on the host.
   [ "${FXA_VM_BACKEND:-}" = tart ] || return 0
-  _claude_auth_line >/dev/null && _inject_claude_auth "$workspace_dir" "${2:-}"
+  _inject_claude_auth "$workspace_dir" "${2:-}"
   return 0
 }

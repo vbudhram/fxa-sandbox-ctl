@@ -11,6 +11,7 @@ command -v jq >/dev/null || { echo "skip: needs jq"; exit 0; }
 # The no-proxy case expects no base URL: a caller's own (Claude Code sets one) must not leak in.
 unset ANTHROPIC_BASE_URL ANTHROPIC_API_KEY
 tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
+export FXA_LLM_PROXY_URL=http://10.0.0.2:8788 FXA_LLM_PROXY_DIR="$tmp/llm"  # a job runs only through the proxy
 mkdir -p "$tmp/infra/gce" "$tmp/bin" "$tmp/state" "$tmp/lib" "$tmp/skills/fxa-ai-fixme" "$tmp/cfg"
 echo "SKILL BODY" > "$tmp/skills/fxa-ai-fixme/SKILL.md"
 for p in launch admission feedback; do echo "PART $p" > "$tmp/skills/fxa-ai-fixme/$p.md"; done
@@ -135,8 +136,8 @@ FXA_PASS_JUDGE_MODEL= run 'queue: FXA-1 changed (run: ground FXA-1)' >/dev/null
 check "an empty FXA_PASS_REPORT_MODEL keeps the default model for reports too" "no" "$(grep -q -- '--model' "$tmp/claude-args" && echo yes || echo no)"
 
 # Through the LLM proxy: a token for this run (capped), revoked at the end; the row names the run.
-export FXA_LLM_PROXY_DIR="$tmp/llm" ANTHROPIC_API_KEY=sk-ant-direct-key-0000
-FXA_LLM_PROXY_URL=http://10.0.0.2:8788 run 'queue: FXA-8 new (run: ground FXA-8)' >/dev/null
+export ANTHROPIC_API_KEY=sk-ant-direct-key-0000
+run 'queue: FXA-8 new (run: ground FXA-8)' >/dev/null
 read -r base key < "$tmp/claude-env"; r="$(tail -1 "$tmp/state/job-costs.jsonl" | jq -r .run)"
 check "with a proxy: claude gets the proxy and a run token, not the API key" "http://10.0.0.2:8788|fxl_|no" \
   "$base|${key:0:4}|$(grep -q sk-ant-direct "$tmp/claude-env" && echo yes || echo no)"
@@ -144,15 +145,15 @@ check "the token belongs to the row's run, has the pass cap of 10, and is expire
   "${r:0:5}|$(jq -r .run "$tmp/llm/tokens/$key.json")|$(jq '.cap_usd' "$tmp/llm/tokens/$key.json")|$(jq '.expires <= now' "$tmp/llm/tokens/$key.json")"
 # A job killed mid-run (systemd's timeout, a stop): the EXIT trap still expires both tokens.
 cp "$tmp/bin/claude" "$tmp/claude.ok"; printf '#!/bin/bash\necho "${ANTHROPIC_API_KEY:-none}" > %s/claude-env\nkill -TERM $PPID; exit 143\n' "$tmp" > "$tmp/bin/claude"
-rm -f "$tmp/claude-mcp"; FXA_LLM_PROXY_URL=http://10.0.0.2:8788 run 'queue: FXA-11 new (run: ground FXA-11)' >/dev/null 2>&1
+rm -f "$tmp/claude-mcp"; run 'queue: FXA-11 new (run: ground FXA-11)' >/dev/null 2>&1
 key="$(cat "$tmp/claude-env")"
 check "a killed job still expires its LLM run token" "fxl_|true" "${key:0:4}|$(jq '.expires <= now' "$tmp/llm/tokens/$key.json" 2>/dev/null)"
 check "a killed job still releases the pass lock" "unlock" "$(tail -1 "$tmp/ctl-calls")"
 check "a killed job still expires its MCP token" "true" "$(n=0; for f in "$tmp"/gw/tokens/*.json; do jq -e '.expires > now' "$f" >/dev/null && n=1; done; [ $n = 0 ] && echo true)"
 cp "$tmp/claude.ok" "$tmp/bin/claude"
-run 'queue: FXA-9 new (run: ground FXA-9)' >/dev/null
-check "without a proxy: claude keeps the API key, as before" "none sk-ant-direct-key-0000" "$(cat "$tmp/claude-env")"
-unset FXA_LLM_PROXY_DIR ANTHROPIC_API_KEY
+rm -f "$tmp/claude-env"; FXA_LLM_PROXY_URL= run 'queue: FXA-9 new (run: ground FXA-9)' >/dev/null 2>&1; rc=$?
+check "without a proxy: the job stops before claude, and never uses the API key" "1|no" "$rc|$([ -e "$tmp/claude-env" ] && echo yes || echo no)"
+unset ANTHROPIC_API_KEY
 j="$(dirname "$0")/../infra/gce/claude-job.sh"
 check "the run token never goes in a command's argv, where ps shows it" "0" "$(grep -c 'env \${llm\|ANTHROPIC_API_KEY="\$tok" claude' "$j")"
 check "a run name is unique per process, so one job's revoke never ends another's token" "1" "$(grep -c '^run="\${job}-\${_p}-\$(date +%s)-\$\$"' "$j")"

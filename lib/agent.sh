@@ -1058,19 +1058,15 @@ with open(settings_path, \"w\") as f:
 
 # ── Security: Ephemeral token injection ───────────────────────
 
-# _claude_auth_line [run]   The line a runner sources to reach Claude. With
-# FXA_LLM_PROXY_URL and a run name: the proxy's address and the run's own
-# token, so the runner never holds the key. Else the Anthropic API key when one
-# is set, else the subscription's setup-token. Fails when there is none. With a
-# run name, also the MCP gateway's address and token when the run has connectors.
+# _claude_auth_line <run>   The lines a runner sources to reach Claude: the LLM
+# proxy's address and the run's own token. A runner never gets a key or a
+# setup-token: with no proxy or no run name this fails. Also the MCP gateway's
+# address and token when the run has connectors.
 _claude_auth_line() {
-  if [ -n "${FXA_LLM_PROXY_URL:-}" ] && [ -n "${1:-}" ]; then
-    local tok; tok="$(llm_token_for "$1")" || return 1
-    printf 'export ANTHROPIC_BASE_URL=%s\nexport ANTHROPIC_API_KEY=%s\n' "$FXA_LLM_PROXY_URL" "$tok"
-  elif [ -n "${ANTHROPIC_API_KEY:-}" ]; then printf 'export ANTHROPIC_API_KEY=%s\n' "$ANTHROPIC_API_KEY"
-  elif [ -n "${CLAUDE_CODE_OAUTH_TOKEN:-}" ]; then printf 'export CLAUDE_CODE_OAUTH_TOKEN=%s\n' "$CLAUDE_CODE_OAUTH_TOKEN"
-  else return 1; fi
-  mcp_auth_lines "${1:-}"
+  [ -n "${FXA_LLM_PROXY_URL:-}" ] && [ -n "${1:-}" ] || return 1
+  local tok; tok="$(llm_token_for "$1")" || return 1
+  printf 'export ANTHROPIC_BASE_URL=%s\nexport ANTHROPIC_API_KEY=%s\n' "$FXA_LLM_PROXY_URL" "$tok"
+  mcp_auth_lines "$1"
 }
 
 _inject_claude_auth() {
@@ -1079,7 +1075,7 @@ _inject_claude_auth() {
   # that channel is unreliable.
   local token_file="$1/.fxa-auto-token" run="${2:-}"
   ( set -o pipefail; umask 077; _claude_auth_line "$run" | slot_write "$token_file" ) || { rm -f "$token_file"; return 1; }
-  echo "  Claude credential written to ${token_file} ($( [ -n "${FXA_LLM_PROXY_URL:-}" ] && [ -n "$run" ] && echo "a run token for the proxy" || { [ -n "${ANTHROPIC_API_KEY:-}" ] && echo "API key"; } || echo "setup-token"))."
+  echo "  Claude credential written to ${token_file} (a run token for the proxy)."
 }
 
 # _worktree_gitdir <workspace>   The parent .git of a worktree, or empty.

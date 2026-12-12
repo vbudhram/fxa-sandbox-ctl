@@ -75,9 +75,7 @@ sudo -u "$U" bash -c '
   grep -q "fxa manager" ~/.bashrc || cat >> ~/.bashrc <<"RC"
 # fxa manager: the gh shim first, then the controller.
 export PATH="$HOME/bin:$PATH"
-# Your interactive claude bills to the same API key as the timers and runners.
-k="$(grep -m1 "^ANTHROPIC_API_KEY=" ~/Desktop/working2/fxa-sandbox-ctl/.env 2>/dev/null | cut -d= -f2-)"
-[ -n "$k" ] && export ANTHROPIC_API_KEY="$k"; unset k
+
 cd ~/Desktop/working2/fxa-sandbox-ctl 2>/dev/null
 [ -z "$TMUX" ] && echo "Work in tmux: tmux new -As main, then claude"
 RC

@@ -1,5 +1,9 @@
 #!/usr/bin/env python3
-"""fxa-llm-proxy: the only holder of the Anthropic API key.
+"""fxa-llm-proxy: the one process that sends the Anthropic API key.
+
+On the manager the key is in Secret Manager and in this process's own env file
+(llm-proxy.env, written by fxa-secrets as root); infra/gce/fxa-secrets.check.sh
+fails when another file gets it.
 
 Runners reach Claude through here with a per-run token (ANTHROPIC_API_KEY in
 the runner is that token; ANTHROPIC_BASE_URL points here). The proxy checks
@@ -29,6 +33,7 @@ import fxadb  # noqa: E402  the controller's store
 DIR = os.environ.get("LLM_PROXY_DIR", os.path.expanduser("~/.claude/state/llm-proxy"))
 UPSTREAM = urllib.parse.urlsplit(os.environ.get("LLM_PROXY_UPSTREAM", "https://api.anthropic.com"))
 KEY = os.environ.get("ANTHROPIC_API_KEY", "")
+MAX_BODY = 32 << 20  # the API's own limit
 LISTEN = os.environ.get("LLM_PROXY_LISTEN", "0.0.0.0:8788")
 
 # Only what Claude Code needs; anything else on the key is refused.
@@ -293,7 +298,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
         why = team_capped(rec.get("team"))
         if why:
             return self.refuse(403, "permission_error", "fxa-llm-proxy: " + why)
-        body = self.rfile.read(int(self.headers.get("content-length", 0) or 0))
+        try:
+            size = int(self.headers.get("content-length", 0) or 0)
+        except ValueError:
+            size = -1
+        if not 0 <= size <= MAX_BODY:
+            return self.refuse(413, "request_too_large", "fxa-llm-proxy: the request body is over 32 MB")
+        body = self.rfile.read(size)
         headers = {k: v for k, v in self.headers.items() if k.lower() not in DROP}
         headers["x-api-key"] = KEY
         for attempt in (1, 2):  # a pooled connection the far end closed: retry once on a new one

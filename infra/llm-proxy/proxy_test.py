@@ -153,6 +153,11 @@ class ProxyTest(unittest.TestCase):
         status, body = self.call(self.token("c"), path="/v1/files", body={"stream": False, "pad": "x" * 4_000_000})
         self.assertEqual((status, json.loads(body)["error"]["type"]), (403, "permission_error"))
 
+    def test_a_body_over_the_api_limit_is_refused_before_it_goes_upstream(self):
+        n = len(SEEN)
+        status, _ = self.call(self.token("big"), body={"stream": False, "pad": "x" * (33 << 20)})
+        self.assertEqual((status, len(SEEN)), (413, n))
+
     def test_a_run_past_its_cap_is_refused(self):
         tok = self.token("d", cap=1)
         self.assertEqual(self.call(tok)[0], 200)  # this call takes it to $2

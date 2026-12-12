@@ -90,7 +90,7 @@ tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
 
 # The .env files without their secrets. The VM drops the laptop-only lines:
 # impersonation (it runs as the service account) and the key path.
-grep -vE '^(CLAUDE_CODE_OAUTH_TOKEN|FXA_GCE_SERVICE_ACCOUNT|GITHUB_APP_PEM|FXA_GCE_SSH_DIRECT)=' "${ROOT}/.env" | grep -E '^[A-Z_]+=' > "$tmp/ctl.env.base"
+grep -vE '^(ANTHROPIC_API_KEY|CLAUDE_CODE_OAUTH_TOKEN|FXA_GCE_SERVICE_ACCOUNT|GITHUB_APP_PEM|FXA_GCE_SSH_DIRECT)=' "${ROOT}/.env" | grep -E '^[A-Z_]+=' > "$tmp/ctl.env.base"
 { echo "GITHUB_APP_PEM=/home/fxa/.config/fxa/github-app.pem"
   echo "FXA_GCE_SSH_DIRECT=1"
   # e2-standard-4 plus its 200 GB balanced disk, list price: the dashboard's always-on cost.

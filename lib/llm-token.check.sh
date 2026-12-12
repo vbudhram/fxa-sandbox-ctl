@@ -29,7 +29,8 @@ ANTHROPIC_API_KEY=sk-real FXA_LLM_PROXY_URL=http://10.0.0.1:8788
 line="$(_claude_auth_line fxa-1)"
 check "the runner gets the proxy and its token" "export ANTHROPIC_BASE_URL=http://10.0.0.1:8788|export ANTHROPIC_API_KEY=$t1" "$(printf '%s' "$line" | paste -sd'|' -)"
 check "never the real key" "no" "$(printf '%s' "$line" | grep -q sk-real && echo yes || echo no)"
-check "no run name: the old key line" "export ANTHROPIC_API_KEY=sk-real" "$(_claude_auth_line)"
+check "no run name, or no proxy: it fails and prints no key" "1|1" \
+  "$(_claude_auth_line; echo $?)|$(FXA_LLM_PROXY_URL= CLAUDE_CODE_OAUTH_TOKEN=oat _claude_auth_line fxa-1; echo $?)"
 
 llm_token_revoke fxa-1
 check "revoke expires the token and keeps its spend" "0 0" "$(jq -r '"\(.expires) \(.spent_usd)"' "$tmp/tokens/$t1.json")"

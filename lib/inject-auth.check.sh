@@ -24,7 +24,10 @@ unset FXA_LLM_PROXY_URL
 mkdir -p "$tmp/c"; runtime_inject_auth "$tmp/c" agent-1 >/dev/null; rc=$?
 check "no credential at all stops the launch" "1" "$rc"
 
-export ANTHROPIC_API_KEY=sk-ant-test-x
+export ANTHROPIC_API_KEY=sk-ant-test-x CLAUDE_CODE_OAUTH_TOKEN=oat-x
+mkdir -p "$tmp/f"; runtime_inject_auth "$tmp/f" agent-1 >/dev/null; rc=$?
+check "no proxy, with a key and a setup-token on the host: the launch stops and no file is written" "1|no" "$rc|$([ -e "$tmp/f/.fxa-auto-token" ] && echo yes || echo no)"
+export FXA_LLM_PROXY_URL=http://proxy.test
 mkdir -p "$tmp/d" "$tmp/e"
 FXA_VM_BACKEND=gce runtime_attach_hook "$tmp/d" agent-1 >/dev/null
 FXA_VM_BACKEND=tart runtime_attach_hook "$tmp/e" agent-1 >/dev/null

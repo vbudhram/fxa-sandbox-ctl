@@ -20,18 +20,19 @@ check "it holds the connectors" '["jira","github"]' "$(jq -c .connectors "$tmp/g
 check "a later turn reuses it, asking for none or the same list" "$t1|$t1" "$(mcp_token_for fxa-1)|$(mcp_token_for fxa-1 jira,github)"
 check "the token file is private" "600" "$(perl -e 'printf "%o", (stat shift)[2] & 0777' "$tmp/gw/tokens/$t1.json")"
 
-ANTHROPIC_API_KEY=sk-real
-check "no gateway: the Claude line only" "export ANTHROPIC_API_KEY=sk-real" "$(_claude_auth_line fxa-1)"
+FXA_LLM_PROXY_URL=http://p; llm_token_for() { echo fxl_t; }; cl='export ANTHROPIC_BASE_URL=http://p|export ANTHROPIC_API_KEY=fxl_t'
+auth() { _claude_auth_line "$@" | paste -sd'|' -; }
+check "no gateway: the Claude lines only" "$cl" "$(auth fxa-1)"
 FXA_MCP_GATEWAY_URL=http://10.0.0.2:8789/
 check "with a gateway: its URL and the run's token" \
-  "export ANTHROPIC_API_KEY=sk-real|export FXA_MCP_URL=http://10.0.0.2:8789/mcp|export FXA_MCP_TOKEN=$t1" \
-  "$(_claude_auth_line fxa-1 | paste -sd'|' -)"
-check "a run with no connectors gets no MCP lines" "export ANTHROPIC_API_KEY=sk-real" "$(_claude_auth_line fxa-2)"
-check "a pipeline run gets none, even with connectors in .env" "export ANTHROPIC_API_KEY=sk-real" \
-  "$(FXA_MCP_CONNECTORS=jira _claude_auth_line fxa-3)"
+  "$cl|export FXA_MCP_URL=http://10.0.0.2:8789/mcp|export FXA_MCP_TOKEN=$t1" \
+  "$(auth fxa-1)"
+check "a run with no connectors gets no MCP lines" "$cl" "$(auth fxa-2)"
+check "a pipeline run gets none, even with connectors in .env" "$cl" \
+  "$(FXA_MCP_CONNECTORS=jira auth fxa-3)"
 check "a session gets its own connectors" "jira" \
   "$(_FXA_SESSION_MCP=jira _claude_auth_line agent-s1 >/dev/null; jq -r '.connectors | join(",")' "$tmp/gw/tokens/$(cat "$tmp/gw/runs/agent-s1").json")"
-check "no credential still fails" "1" "$(ANTHROPIC_API_KEY= CLAUDE_CODE_OAUTH_TOKEN= _claude_auth_line fxa-1 >/dev/null; echo $?)"
+check "no proxy fails, with a key and a setup-token on the host" "1" "$(FXA_LLM_PROXY_URL= ANTHROPIC_API_KEY=sk-real CLAUDE_CODE_OAUTH_TOKEN=oat _claude_auth_line fxa-1 >/dev/null; echo $?)"
 
 # The launch snippet and flags, run as the runner would, with the config path moved into $tmp.
 snippet="${_MCP_LAUNCH_SNIPPET//\/home\/agent/$tmp}"
@@ -48,7 +49,7 @@ check "the snippet has no single quote" "no" "$(printf '%s%s' "$_MCP_LAUNCH_SNIP
 # Pipeline runs, fix rounds and dependency fix runs: the CI connectors only.
 check "the CI connectors of a list, in its order; none when it has none" "github-ci,circleci||" \
   "$(mcp_ci_only jira,github,github-ci,slack,circleci)|$(mcp_ci_only jira,github)|$(mcp_ci_only '')"
-check "a pipeline run whose PIPE_MCP has no CI connector gets no token" "export ANTHROPIC_API_KEY=sk-real|no token" \
+check "a pipeline run whose PIPE_MCP has no CI connector gets no token" "$cl|no token" \
   "$(_FXA_SESSION_MCP="$(mcp_ci_only jira,github)" _claude_auth_line fxa-p0 | paste -sd'|' -)|$([ -e "$tmp/gw/runs/fxa-p0" ] && echo token || echo 'no token')"
 _FXA_SESSION_MCP="$(mcp_ci_only jira,github,github-ci,circleci)" _claude_auth_line fxa-p1 >/dev/null
 check "a pipeline run with jira,github,github-ci,circleci gets exactly github-ci,circleci" '["github-ci","circleci"]' \

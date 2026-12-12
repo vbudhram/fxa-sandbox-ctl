@@ -305,7 +305,8 @@ echo "== repos"
 for r in fxa-sandbox-ctl fxa-agent-bot; do d=~/Desktop/working2/$r; git -C "$d" fetch -q origin 2>/dev/null
   printf "  %-16s %s  (%s behind origin)\n" "$r" "$(git -C "$d" log --oneline -1 | cut -c1-60)" "$(git -C "$d" rev-list --count HEAD..origin/main 2>/dev/null)"; done
 echo "== claude credential for runners"
-grep -q "^ANTHROPIC_API_KEY=" .env && echo "  ANTHROPIC_API_KEY: present" || { grep -q "^CLAUDE_CODE_OAUTH_TOKEN=" .env && echo "  MISSING: only a setup-token, and the LLM proxy needs ANTHROPIC_API_KEY: runners cannot start" || echo "  MISSING: runners cannot start"; }
+grep -q "^ANTHROPIC_API_KEY=" ~/.config/fxa/llm-proxy.env && echo "  the LLM proxy has its API key" || echo "  MISSING: the LLM proxy has no API key (llm-proxy.env): runners cannot start"
+! grep -q "^ANTHROPIC_API_KEY=" .env ~/.config/fxa/ctl.env.base 2>/dev/null || echo "WARN: the controller .env or ctl.env.base holds the API key: only llm-proxy.env may. Remove the line, then run fxa-secrets."
 d="$(bash skills/fxa-manager/env-drift.sh ../fxa-agent-bot/.env ~/.config/fxa/bot.env.base | tr "\n" " ")"
 [ -z "$d" ] || echo "WARN: the bot .env has settings that ~/.config/fxa/bot.env.base does not: ${d}. The next fxa-secrets run drops them: edit bot.env.base too."
 d="$(bash skills/fxa-manager/env-drift.sh .env ~/.config/fxa/ctl.env.base "ANTHROPIC_API_KEY|CLAUDE_CODE_OAUTH_TOKEN|PIPE_JIRA_BASIC" | tr "\n" " ")"

@@ -105,13 +105,11 @@ if [ "$job" = pass ] && [ -n "$url" ]; then
   else echo "WARN: no MCP gateway token; this pass cannot read Figma, Bugzilla or Sentry" >&2; fi
 fi
 # Through the LLM proxy, as sessions are: a token for this run, capped and revoked at the end, so the
-# proxy logs and prices each call. No token (no proxy): the API key, as before.
-if [ -n "${FXA_LLM_PROXY_URL:-}" ]; then
-  if tok="$(source "$lib/llm-token.sh" && FXA_LLM_TOKEN_TTL=10800 FXA_LLM_RUN_CAP_USD="${FXA_PASS_CAP_USD:-10}" llm_token_for "$run")"; then
-    # Exported, not passed through env's argv, where ps shows the token.
-    llm_tok=1; export ANTHROPIC_BASE_URL="$FXA_LLM_PROXY_URL" ANTHROPIC_API_KEY="$tok"
-  else echo "WARN: no LLM proxy token; this ${job} uses the API key directly" >&2; fi
-fi
+# proxy logs and prices each call. No proxy or no token: the job stops, since this host holds no key.
+[ -n "${FXA_LLM_PROXY_URL:-}" ] && tok="$(source "$lib/llm-token.sh" && FXA_LLM_TOKEN_TTL=10800 FXA_LLM_RUN_CAP_USD="${FXA_PASS_CAP_USD:-10}" llm_token_for "$run")" \
+  || { echo "ERROR: no LLM proxy token (FXA_LLM_PROXY_URL); this ${job} does not run" >&2; exit 1; }
+# Exported, not passed through env's argv, where ps shows the token.
+llm_tok=1; export ANTHROPIC_BASE_URL="$FXA_LLM_PROXY_URL" ANTHROPIC_API_KEY="$tok"
 claude -p --permission-mode auto --output-format json "${lean[@]}" ${model[@]+"${model[@]}"} ${mcp[@]+"${mcp[@]}"} <<< "$input" > "$out"; rc=$?
 [ -z "${locked:-}" ] || "$ctl" pass-report 2>&1
 jq -r '.result // empty' "$out" 2>/dev/null || cat "$out"
