@@ -30,6 +30,7 @@ case "$n" in fxa-claude-token|fxa-runlayer-agent-token|fxa-sentry-token|fxa-graf
   echo "ERROR: (gcloud.secrets.versions.access) NOT_FOUND: Secret [$n] not found or has no versions." >&2; exit 1 ;; esac
 printf 'v-%s' "$n"
 SH
+printf '#!/bin/sh\necho "$*" >> %s/chown.log\n' "$t" > "$t/bin/chown"
 chmod +x "$t/bin/"*
 sed "s#/home/fxa#$t/home#g" "$here/fxa-secrets.sh" > "$t/fxa-secrets.sh"
 export FXA_SECRETS_RETRY_S=0 FLAKY_MARK="$t/flaky"
@@ -47,6 +48,7 @@ printf 'old pem\n' > "$C/github-app.pem"
 PATH="$t/bin:$PATH" bash "$t/fxa-secrets.sh" >/dev/null 2>&1; rc=$?
 check "with every read, the files hold the new values" "0|v-fxa-slack-bot-token|v-fxa-github-app-key" \
   "$rc|$(sed -n 's/^SLACK_BOT_TOKEN=//p' "$B")|$(cat "$C/github-app.pem")"
+check "each .env gets its owner before it moves into place" "yes|yes" "$(grep -q '^fxa:fxa .*fxa-sandbox-ctl/\.env\.new$' "$t/chown.log" && echo yes)|$(grep -q '^fxa:fxa .*fxa-agent-bot/\.env\.new$' "$t/chown.log" && echo yes)"
 check "the API key is in llm-proxy.env and in no other file" "$C/llm-proxy.env" "$(grep -rl 'v-fxa-anthropic-api-key' "$t/home" | paste -sd' ' -)"
 mv "$C/bot.env.base" "$t/bb"; PATH="$t/bin:$PATH" bash "$t/fxa-secrets.sh" >/dev/null 2>&1; rc=$?
 check "a .env base that cannot be read stops it before any write" "1|v-fxa-slack-bot-token|B=1" "$( [ "$rc" = 0 ] && echo 0 || echo 1)|$(sed -n 's/^SLACK_BOT_TOKEN=//p' "$B")|$(head -1 "$B")"

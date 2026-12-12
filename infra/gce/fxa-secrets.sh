@@ -14,7 +14,8 @@ get() { local i; for i in 1 2 3 4 5; do
 # The credentials the services cannot start without: all of them read, or no file changes, so a failed
 # read (IAM, quota, network not ready) keeps the last good files and the units on them.
 need() { local v; v="$(get "$1")" && [ -n "$v" ] || { echo "fxa-secrets: could not read $1; no file changed" >&2; exit 1; }; printf '%s' "$v"; }
-put() { printf '%s' "$2" > "$1.new" && mv "$1.new" "$1"; }
+# The owner is set before the move: a file that root owns, even for a second, stops the fxa services that read it.
+put() { printf '%s' "$2" > "$1.new" && chown fxa:fxa "$1.new" && mv "$1.new" "$1"; }
 umask 077
 # A secret that may not exist: NOT_FOUND, or PERMISSION_DENIED (the manager has a grant only on the secrets that exist), reads as empty;
 # any other failed read (network, quota, unavailable) stops the run before a write.
