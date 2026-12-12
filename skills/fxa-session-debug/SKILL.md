@@ -39,7 +39,7 @@ The script masks known token formats. Never print a `.env` or a token.
 | `timed out after` … `waiting for handoff file` | ssh dropped after the wrap-up, or the agent is still writing | The work is still there; try Open PR again |
 | `Agent sessions are paused right now (<reason>)` | The operator's kill switch | `fxa-sandbox-ctl sessions resume` when the reason is dealt with |
 | `nothing to push: no files changed` | The session changed no files | Nothing to ship |
-| `set ANTHROPIC_API_KEY or CLAUDE_CODE_OAUTH_TOKEN` | The host has no Claude credential for runners | Add the secret, run `fxa-secrets` on the VM |
+| `no run token for the LLM proxy` | The controller has no `FXA_LLM_PROXY_URL`, or the proxy token could not be made | Check `FXA_LLM_PROXY_URL` in the controller's `.env` and `systemctl is-active fxa-llm-proxy` |
 | `Setup failed` after `Done` in older threads | Only the status wording (fixed) | Look at the error line below it |
 | a crash entry `ctl/crash` in the errors | An unexpected failure inside the controller | `fxa-sandbox-ctl errors show <sig>`; fix, then `errors resolve` |
 | a review round `blocked` by the runner, not the change, and the runner is fixed now | The round pushed no fix; the `blocked` label unmarked the comments it acted on | `fxa-sandbox-ctl --pipeline <team> label <KEY> done`: the next pass starts the round again (within 5 min) |
